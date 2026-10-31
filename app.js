@@ -974,7 +974,7 @@ function renderBkAgendaList(list) {
       <div class="empty-bk-box">
         <i class="fas fa-calendar-check" style="color: var(--primary);"></i>
         <h4>Belum Ada Agenda Janji Temu</h4>
-        <p>Anda belum memiliki jadwal panggilan konseling. Jika ingin berkonsultasi, Anda dapat mengajukan janji temu melalui tombol di atas.</p>
+        <p>Anda belum memiliki jadwal panggilan konseling dari Guru BK. Jadwal resmi akan diinformasikan oleh pihak sekolah.</p>
       </div>
     `;
     return;
@@ -1114,49 +1114,6 @@ function renderBkLayananList(list) {
       </div>
     `;
   }).join("");
-}
-
-// Modal Janji Temu BK
-function openBkAppointmentModal() {
-  const modal = document.getElementById("bk-appointment-modal");
-  if (!modal) return;
-
-  const dateInput = document.getElementById("bk-input-date");
-  if (dateInput) {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    dateInput.value = tomorrow.toISOString().split("T")[0];
-    dateInput.min = new Date().toISOString().split("T")[0];
-  }
-
-  modal.classList.add("active");
-}
-
-function closeBkAppointmentModal(e) {
-  const modal = document.getElementById("bk-appointment-modal");
-  if (modal) modal.classList.remove("active");
-}
-
-function submitBkAppointment(e) {
-  if (e) e.preventDefault();
-  const student = appState.activeStudent;
-  const k = appState.activeClass || { nama: "-" };
-
-  const topic = document.getElementById("bk-input-topic").value;
-  const date = document.getElementById("bk-input-date").value;
-  const time = document.getElementById("bk-input-time").value;
-  const notes = document.getElementById("bk-input-notes").value;
-
-  const formattedDate = formatDateIndo(date);
-
-  const message = `Halo Bapak/Ibu Guru BK SMA Negeri 1 Lasolo,\n\nSaya ingin mengajukan Janji Temu / Konseling BK dengan rincian:\n- Nama Siswa: ${student ? student.nama : '-'}\n- Kelas: ${k.nama}\n- NISN: ${student ? student.nisn : '-'}\n- Topik: ${topic}\n- Usulan Tanggal: ${formattedDate}\n- Usulan Jam: ${time} WITA\n${notes ? `- Keterangan: ${notes}\n` : ''}\nMohon konfirmasi ketersediaan jadwal dari Bapak/Ibu. Terima kasih.`;
-
-  const phone = "6281234567890";
-  const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-
-  closeBkAppointmentModal();
-  showToast("Membuka WhatsApp untuk mengajukan janji temu BK...", "success");
-  window.open(url, "_blank");
 }
 
 // Hubungi Kontak Sekolah / Wali

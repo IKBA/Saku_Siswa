@@ -370,11 +370,6 @@
                 <p id="bk-student-status-desc">Tidak terdapat catatan pelanggaran tata tertib aktif di buku pembinaan BK.</p>
               </div>
             </div>
-            <div class="bk-quick-actions">
-              <button type="button" class="btn btn-primary btn-sm" onclick="openBkAppointmentModal()">
-                <i class="fas fa-calendar-plus"></i> Ajukan Janji Temu BK
-              </button>
-            </div>
           </div>
 
           <!-- BK KPI Grid -->
@@ -594,57 +589,6 @@
       <div class="modal-footer">
         <button class="btn btn-secondary btn-block" onclick="closeStudentSelectModal()">Batal</button>
       </div>
-    </div>
-  </div>
-
-  <!-- Modal Ajukan Janji Temu Konseling BK -->
-  <div id="bk-appointment-modal" class="modal-overlay" onclick="closeBkAppointmentModal(event)">
-    <div class="modal-box" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <h3><i class="fas fa-hand-holding-heart text-primary"></i> Ajukan Janji Temu Konseling BK</h3>
-        <button class="btn-close" onclick="closeBkAppointmentModal()">&times;</button>
-      </div>
-      <form id="bk-appointment-form" onsubmit="submitBkAppointment(event)">
-        <div class="modal-body">
-          <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px;">
-            Siswa atau Orang Tua dapat mengajukan jadwal konsultasi tatap muka atau bimbingan dengan Guru BK SMA Negeri 1 Lasolo.
-          </p>
-
-          <div class="form-group">
-            <label for="bk-input-topic"><i class="fas fa-tag"></i> Topik / Keperluan Konseling</label>
-            <select id="bk-input-topic" class="form-control" required>
-              <option value="Konsultasi Minat, Karir & Kuliah (SNBP/SNBT)">Konsultasi Minat, Karir & Kuliah (SNBP/SNBT)</option>
-              <option value="Kendala Belajar & Kesulitan Akademik">Kendala Belajar & Kesulitan Akademik</option>
-              <option value="Konseling Masalah Pribadi / Sosial">Konseling Masalah Pribadi / Sosial</option>
-              <option value="Klarifikasi Presensi / Tata Tertib Sekolah">Klarifikasi Presensi / Tata Tertib Sekolah</option>
-              <option value="Konsultasi Orang Tua & Wali Siswa">Konsultasi Orang Tua & Wali Siswa</option>
-              <option value="Lainnya">Lainnya</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="bk-input-date"><i class="fas fa-calendar-day"></i> Usulan Tanggal Konseling</label>
-            <input type="date" id="bk-input-date" class="form-control" required>
-          </div>
-
-          <div class="form-group">
-            <label for="bk-input-time"><i class="fas fa-clock"></i> Usulan Waktu / Jam</label>
-            <input type="time" id="bk-input-time" class="form-control" value="09:00" required>
-          </div>
-
-          <div class="form-group">
-            <label for="bk-input-notes"><i class="fas fa-comment-dots"></i> Keterangan Singkat (Opsional)</label>
-            <textarea id="bk-input-notes" class="form-control" rows="3" placeholder="Tuliskan kendala atau hal yang ingin dikonsultasikan secara singkat..."></textarea>
-          </div>
-        </div>
-
-        <div class="modal-footer" style="display: flex; gap: 8px;">
-          <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeBkAppointmentModal()">Batal</button>
-          <button type="submit" class="btn btn-primary" style="flex: 2;">
-            <i class="fab fa-whatsapp"></i> Hubungi & Ajukan via WA
-          </button>
-        </div>
-      </form>
     </div>
   </div>
 
