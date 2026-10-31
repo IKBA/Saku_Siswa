@@ -1,0 +1,19 @@
+{
+  "name": "saku-siswa",
+  "version": "1.0.0",
+  "description": "Portal Digital Presensi, Nilai & Jadwal Siswa/Orang Tua",
+  "main": "index.html",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "keywords": [
+    "saku-siswa",
+    "portal-siswa",
+    "portal-orang-tua",
+    "raport-digital",
+    "presensi-siswa"
+  ],
+  "author": "SMAN Saku",
+  "license": "ISC"
+}

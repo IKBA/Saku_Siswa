@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Saku Siswa - Portal Digital Siswa & Orang Tua</title>
+  
+  <meta name="theme-color" content="#0284c7">
+  <meta name="description" content="Portal mandiri siswa dan orang tua untuk melihat nilai, presensi, jadwal dan laporan belajar dari SMAN Saku.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.png" type="image/png">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- QR Code library for Digital Student ID -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- LOADING SCREEN / SPINNER -->
+  <div id="app-loading" class="loading-overlay hidden">
+    <div class="spinner-box">
+      <div class="app-spinner"></div>
+      <p id="loading-text">Menghubungkan ke Portal Saku Siswa...</p>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast-container"></div>
+
+  <!-- ======================================================== -->
+  <!-- 1. LOGIN SCREEN (PORTAL MASUK SISWA / ORANG TUA)         -->
+  <!-- ======================================================== -->
+  <section id="login-view" class="view-section active">
+    <div class="login-wrapper">
+      <div class="login-card">
+        <!-- Logo & Header -->
+        <div class="login-header">
+          <div class="brand-badge">
+            <i class="fas fa-graduation-cap"></i>
+          </div>
+          <h1 class="brand-title">SAKU SISWA</h1>
+          <p class="brand-subtitle">Portal Informasi Akademik & Presensi Siswa</p>
+          <div class="school-name-badge">
+            <i class="fas fa-school"></i> <span id="login-school-name">SMA Negeri 1 Lasolo</span>
+          </div>
+        </div>
+
+        <!-- Security Notice -->
+        <div class="security-banner">
+          <i class="fas fa-shield-halved"></i>
+          <div>
+            <strong>Portal Terproteksi (Read-Only)</strong>
+            <span>Khusus Siswa & Orang Tua. Akses data hanya untuk memantau nilai dan kehadiran.</span>
+          </div>
+        </div>
+
+        <!-- Form Login -->
+        <form id="student-login-form" onsubmit="handleStudentLogin(event)">
+          <div class="form-group">
+            <label for="input-nisn"><i class="fas fa-user-graduate"></i> Masukkan Nama Siswa, NISN, atau NIS</label>
+            <div class="input-with-icon">
+              <input 
+                type="text" 
+                id="input-nisn" 
+                class="form-control" 
+                placeholder="Ketik nama lengkap siswa, NISN, atau NIS" 
+                required 
+                autocomplete="off"
+              >
+              <i class="fas fa-search input-icon"></i>
+            </div>
+            <small class="form-hint">Contoh: <strong>ADITYA</strong> atau <strong>102021287</strong></small>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block btn-lg">
+              <i class="fas fa-arrow-right-to-bracket"></i> Masuk ke Portal Siswa
+            </button>
+          </div>
+        </form>
+
+        <!-- Quick Demo & Offline Info -->
+        <div class="login-footer">
+          <button type="button" class="btn-link" onclick="openHelpModal()">
+            <i class="fas fa-circle-question"></i> Bantuan / Lupa NISN?
+          </button>
+          <div class="divider"><span>atau</span></div>
+          <button type="button" class="btn btn-outline btn-sm btn-block" onclick="startDemoMode()">
+            <i class="fas fa-eye"></i> Masuk Menggunakan Data Demo
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================== -->
+  <!-- 2. MAIN APPLICATION (SETELAH SISWA BERHASIL LOGIN)        -->
+  <!-- ======================================================== -->
+  <section id="main-view" class="view-section">
+    <!-- Top Header Navigation Bar -->
+    <header class="top-navbar">
+      <div class="nav-left">
+        <div class="student-avatar-circle" id="nav-avatar-circle">
+          <span id="nav-avatar-initials">S</span>
+        </div>
+        <div class="student-info-top">
+          <h2 id="nav-student-name">Nama Siswa</h2>
+          <span class="badge-class" id="nav-student-class">Kelas -</span>
+        </div>
+      </div>
+      <div class="nav-right">
+        <button class="icon-btn" onclick="syncDataLive(true)" title="Perbarui Data dari Cloud" id="btn-sync-live">
+          <i class="fas fa-rotate"></i>
+        </button>
+        <button class="icon-btn" onclick="printStudentReport()" title="Cetak / Simpan PDF Rapor">
+          <i class="fas fa-print"></i>
+        </button>
+        <button class="icon-btn icon-btn-danger" onclick="logoutStudent()" title="Keluar">
+          <i class="fas fa-arrow-right-from-bracket"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Container Layout -->
+    <div class="app-layout">
+      <!-- Desktop Sidebar Navigation -->
+      <aside class="desktop-sidebar">
+        <div class="sidebar-student-card">
+          <div class="sidebar-avatar" id="sidebar-avatar">
+            <i class="fas fa-user-graduate"></i>
+          </div>
+          <h3 id="sidebar-name">Nama Siswa</h3>
+          <p id="sidebar-nisn">NISN: -</p>
+          <span class="sidebar-badge" id="sidebar-class">Kelas -</span>
+        </div>
+
+        <nav class="sidebar-menu">
+          <button class="nav-item active" onclick="switchTab('beranda')">
+            <i class="fas fa-house"></i> <span>Beranda</span>
+          </button>
+          <button class="nav-item" onclick="switchTab('presensi')">
+            <i class="fas fa-calendar-check"></i> <span>Presensi & Absensi</span>
+          </button>
+          <button class="nav-item" onclick="switchTab('nilai')">
+            <i class="fas fa-chart-simple"></i> <span>Nilai & Rapor</span>
+          </button>
+          <button class="nav-item" onclick="switchTab('jadwal')">
+            <i class="fas fa-clock"></i> <span>Jadwal Pelajaran</span>
+          </button>
+          <button class="nav-item" onclick="switchTab('bk')">
+            <i class="fas fa-hand-holding-heart"></i> <span>Layanan BK</span>
+          </button>
+          <button class="nav-item" onclick="switchTab('profil')">
+            <i class="fas fa-address-card"></i> <span>Profil & Wali</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <p class="app-version">Saku Siswa v1.0.0</p>
+          <span class="security-tag"><i class="fas fa-lock"></i> Mode Aman Terisolasi</span>
+        </div>
+      </aside>
+
+      <!-- Main Content Area -->
+      <main class="content-viewport">
+        
+        <!-- ==================== TAB 1: BERANDA ==================== -->
+        <div id="tab-beranda" class="tab-pane active">
+          <!-- Digital Student Card -->
+          <div class="student-digital-card">
+            <div class="card-chip-row">
+              <div class="school-label">
+                <i class="fas fa-school"></i> <span id="card-school-name">SMA Negeri 1 Lasolo</span>
+              </div>
+              <span class="card-status-pill">SISWA AKTIF</span>
+            </div>
+            
+            <div class="card-body-row">
+              <div class="card-student-details">
+                <div class="card-photo-box" id="card-photo-box">
+                  <i class="fas fa-user-graduate"></i>
+                </div>
+                <div>
+                  <h2 id="card-student-name">Nama Siswa</h2>
+                  <p class="card-nisn-text">NISN : <b id="card-nisn">-</b></p>
+                  <p class="card-nis-text">NIS : <span id="card-nis">-</span></p>
+                  <p class="card-class-text">Kelas : <b id="card-class">-</b></p>
+                </div>
+              </div>
+              <div class="card-qr-box">
+                <div id="student-qrcode"></div>
+                <small>Scan NISN</small>
+              </div>
+            </div>
+
+            <div class="card-footer-row">
+              <span>Wali Kelas: <b id="card-wali-name">-</b></span>
+              <span id="last-sync-time"><i class="fas fa-cloud-arrow-down"></i> Baru saja</span>
+            </div>
+          </div>
+
+          <!-- Quick Statistics Metric Row -->
+          <div class="stats-grid">
+            <div class="stat-card stat-presence">
+              <div class="stat-icon"><i class="fas fa-calendar-check"></i></div>
+              <div class="stat-content">
+                <span class="stat-label">Kehadiran</span>
+                <h3 id="stat-presence-rate">0%</h3>
+                <small id="stat-presence-detail">0 Hadir dari 0 pertemuan</small>
+              </div>
+            </div>
+
+            <div class="stat-card stat-grades">
+              <div class="stat-icon"><i class="fas fa-award"></i></div>
+              <div class="stat-content">
+                <span class="stat-label">Rata-Rata Nilai</span>
+                <h3 id="stat-average-grade">0</h3>
+                <small id="stat-predicate-badge">Predikat: -</small>
+              </div>
+            </div>
+
+            <div class="stat-card stat-subjects">
+              <div class="stat-icon"><i class="fas fa-book-open"></i></div>
+              <div class="stat-content">
+                <span class="stat-label">Mata Pelajaran</span>
+                <h3 id="stat-total-subjects">0 Mapel</h3>
+                <small id="stat-recorded-grades">0 penilaian terdata</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Today's Schedule -->
+          <div class="content-card">
+            <div class="content-card-header">
+              <div class="title-with-badge">
+                <i class="fas fa-calendar-day"></i>
+                <h3>Jadwal Pelajaran Hari Ini</h3>
+              </div>
+              <span class="date-badge" id="today-day-name">Hari Ini</span>
+            </div>
+            <div id="today-schedule-list" class="schedule-items-list">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+
+          <!-- Announcements / Teacher Notes -->
+          <div class="content-card">
+            <div class="content-card-header">
+              <div class="title-with-badge">
+                <i class="fas fa-bullhorn"></i>
+                <h3>Catatan & Informasi Penting</h3>
+              </div>
+            </div>
+            <div id="notes-list" class="notes-items-list">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 2: PRESENSI ==================== -->
+        <div id="tab-presensi" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Rekapitulasi Presensi & Kehadiran</h2>
+            <p>Data rekapitulasi kehadiran berdasarkan catatan bapak/ibu guru dan guru piket.</p>
+          </div>
+
+          <!-- Presence Summary Cards -->
+          <div class="presence-kpi-grid">
+            <div class="kpi-pill kpi-hadir">
+              <span class="kpi-num" id="kpi-hadir">0</span>
+              <span class="kpi-label">Hadir</span>
+            </div>
+            <div class="kpi-pill kpi-sakit">
+              <span class="kpi-num" id="kpi-sakit">0</span>
+              <span class="kpi-label">Sakit</span>
+            </div>
+            <div class="kpi-pill kpi-izin">
+              <span class="kpi-num" id="kpi-izin">0</span>
+              <span class="kpi-label">Izin</span>
+            </div>
+            <div class="kpi-pill kpi-alpa">
+              <span class="kpi-num" id="kpi-alpa">0</span>
+              <span class="kpi-label">Absen</span>
+            </div>
+            <div class="kpi-pill kpi-bolos">
+              <span class="kpi-num" id="kpi-bolos">0</span>
+              <span class="kpi-label">Bolos</span>
+            </div>
+            <div class="kpi-pill kpi-terlambat">
+              <span class="kpi-num" id="kpi-terlambat">0</span>
+              <span class="kpi-label">Terlambat</span>
+            </div>
+          </div>
+
+          <!-- Presence Filter & History List -->
+          <div class="content-card">
+            <div class="content-card-header flex-between">
+              <h3>Riwayat Presensi Harian</h3>
+              <div class="filter-controls">
+                <select id="presence-filter-status" class="form-control-sm" onchange="renderPresenceHistory()">
+                  <option value="ALL">Semua Status</option>
+                  <option value="Hadir">Hanya Hadir</option>
+                  <option value="Sakit">Hanya Sakit</option>
+                  <option value="Izin">Hanya Izin</option>
+                  <option value="Absen">Hanya Absen</option>
+                  <option value="Bolos">Hanya Bolos</option>
+                  <option value="Terlambat">Hanya Terlambat</option>
+                </select>
+              </div>
+            </div>
+            <div id="presence-history-container" class="table-responsive">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 3: NILAI & RAPOR ==================== -->
+        <div id="tab-nilai" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Transkrip & Rapor Hasil Belajar</h2>
+            <p>Laporan pencapaian nilai tugas, ulangan harian, UTS, dan UAS seluruh mata pelajaran.</p>
+          </div>
+
+          <div class="content-card">
+            <div class="content-card-header flex-between">
+              <h3>Daftar Nilai Per Mata Pelajaran</h3>
+              <button class="btn btn-primary btn-sm" onclick="printStudentReport()">
+                <i class="fas fa-file-pdf"></i> Cetak Lembar Rapor
+              </button>
+            </div>
+            <div id="subject-grades-container" class="grades-grid-layout">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 4: JADWAL ==================== -->
+        <div id="tab-jadwal" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Jadwal Pelajaran Mingguan</h2>
+            <p id="schedule-class-subtitle">Jadwal kegiatan belajar mengajar sepekan.</p>
+          </div>
+
+          <div id="weekly-schedule-container" class="schedule-days-grid">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- ==================== TAB 5: LAYANAN BK ==================== -->
+        <div id="tab-bk" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Layanan Bimbingan & Konseling (BK)</h2>
+            <p>Catatan kedisiplinan, tata tertib siswa, dan agenda janji temu konseling resmi sekolah.</p>
+          </div>
+
+          <!-- BK Status Banner -->
+          <div class="bk-summary-banner">
+            <div class="bk-status-info">
+              <div class="bk-icon-badge" id="bk-status-icon">
+                <i class="fas fa-shield-check"></i>
+              </div>
+              <div>
+                <h3 id="bk-student-status-title">Status Kedisiplinan: Tertib & Sangat Baik</h3>
+                <p id="bk-student-status-desc">Tidak terdapat catatan pelanggaran tata tertib aktif di buku pembinaan BK.</p>
+              </div>
+            </div>
+            <div class="bk-quick-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="openBkAppointmentModal()">
+                <i class="fas fa-calendar-plus"></i> Ajukan Janji Temu BK
+              </button>
+            </div>
+          </div>
+
+          <!-- BK KPI Grid -->
+          <div class="presence-kpi-grid bk-kpi-grid">
+            <div class="kpi-pill kpi-bk-agenda-pill">
+              <span class="kpi-num text-primary" id="kpi-bk-agenda">0</span>
+              <span class="kpi-label">Janji Temu / Agenda</span>
+            </div>
+            <div class="kpi-pill kpi-bk-pelanggaran-pill">
+              <span class="kpi-num" id="kpi-bk-pelanggaran" style="color: #e11d48;">0</span>
+              <span class="kpi-label">Catatan Pelanggaran</span>
+            </div>
+            <div class="kpi-pill kpi-bk-layanan-pill">
+              <span class="kpi-num text-success" id="kpi-bk-layanan">0</span>
+              <span class="kpi-label">Konseling Terlaksana</span>
+            </div>
+          </div>
+
+          <!-- Grid: Agenda BK & Catatan Pelanggaran -->
+          <div class="dashboard-grid">
+            <!-- Kolom 1: Agenda & Janji Temu Konseling -->
+            <div class="content-card">
+              <div class="content-card-header flex-between">
+                <h3><i class="fas fa-calendar-check text-primary"></i> Agenda & Janji Temu Konseling</h3>
+                <span class="badge-count" id="badge-bk-agenda-count">0 Agenda</span>
+              </div>
+              <div id="bk-agenda-list" class="bk-card-list">
+                <!-- Rendered via JS -->
+              </div>
+            </div>
+
+            <!-- Kolom 2: Catatan Pelanggaran & Tata Tertib -->
+            <div class="content-card">
+              <div class="content-card-header flex-between">
+                <h3><i class="fas fa-triangle-exclamation" style="color: #e11d48;"></i> Catatan Pelanggaran & Disiplin</h3>
+                <span class="badge-count" id="badge-bk-pelanggaran-count">0 Catatan</span>
+              </div>
+              <div id="bk-pelanggaran-list" class="bk-card-list">
+                <!-- Rendered via JS -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Riwayat Layanan Konseling (Konseling Pribadi / Belajar / Karir) -->
+          <div class="content-card" style="margin-top: 20px;">
+            <div class="content-card-header flex-between">
+              <h3><i class="fas fa-clipboard-user text-primary"></i> Riwayat Layanan Bimbingan & Konseling</h3>
+              <span class="badge-count" id="badge-bk-layanan-count">0 Riwayat</span>
+            </div>
+            <div id="bk-layanan-list" class="bk-card-list">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 6: PROFIL ==================== -->
+        <div id="tab-profil" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Biodata Siswa & Kontak</h2>
+            <p>Informasi data induk siswa dan kontak pendampingan sekolah.</p>
+          </div>
+
+          <div class="profile-cards-grid">
+            <!-- Data Pribadi -->
+            <div class="content-card">
+              <div class="content-card-header">
+                <h3><i class="fas fa-user"></i> Data Diri Siswa</h3>
+              </div>
+              <div class="card-inner-details">
+                <div class="detail-row">
+                  <span class="detail-label">Nama Lengkap</span>
+                  <strong class="detail-value" id="prof-nama">-</strong>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">NISN</span>
+                  <span class="detail-value" id="prof-nisn">-</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">NIS</span>
+                  <span class="detail-value" id="prof-nis">-</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Kelas</span>
+                  <span class="detail-value" id="prof-kelas">-</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Jenis Kelamin</span>
+                  <span class="detail-value" id="prof-jk">-</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">No. HP Siswa</span>
+                  <span class="detail-value" id="prof-hp">-</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Data Orang Tua & Wali Kelas -->
+            <div class="content-card">
+              <div class="content-card-header">
+                <h3><i class="fas fa-chalkboard-user"></i> Wali Kelas & Sekolah</h3>
+              </div>
+              <div class="card-inner-details">
+                <div class="detail-row">
+                  <span class="detail-label">Wali Kelas</span>
+                  <strong class="detail-value" id="prof-wali">-</strong>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Kontak Orang Tua / Wali</span>
+                  <span class="detail-value" id="prof-hportu">-</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Nama Sekolah</span>
+                  <span class="detail-value" id="prof-sekolah">SMA Negeri 1 Lasolo</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Status Data Cloud</span>
+                  <span class="detail-value text-success"><i class="fas fa-circle-check"></i> Terhubung Aman</span>
+                </div>
+              </div>
+
+              <div class="profile-actions-box">
+                <button class="btn btn-outline btn-block" onclick="contactSchoolWhatsApp()">
+                  <i class="fab fa-whatsapp"></i> Hubungi Kontak Wali / Sekolah
+                </button>
+                <button class="btn btn-danger-outline btn-block" onclick="logoutStudent()">
+                  <i class="fas fa-arrow-right-from-bracket"></i> Keluar dari Akun Siswa
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav class="mobile-bottom-nav">
+      <button class="bottom-nav-item active" onclick="switchTab('beranda')">
+        <i class="fas fa-house"></i>
+        <span>Beranda</span>
+      </button>
+      <button class="bottom-nav-item" onclick="switchTab('presensi')">
+        <i class="fas fa-calendar-check"></i>
+        <span>Presensi</span>
+      </button>
+      <button class="bottom-nav-item" onclick="switchTab('nilai')">
+        <i class="fas fa-chart-simple"></i>
+        <span>Nilai</span>
+      </button>
+      <button class="bottom-nav-item" onclick="switchTab('jadwal')">
+        <i class="fas fa-clock"></i>
+        <span>Jadwal</span>
+      </button>
+      <button class="bottom-nav-item" onclick="switchTab('bk')">
+        <i class="fas fa-hand-holding-heart"></i>
+        <span>Layanan BK</span>
+      </button>
+      <button class="bottom-nav-item" onclick="switchTab('profil')">
+        <i class="fas fa-user"></i>
+        <span>Profil</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- ======================================================== -->
+  <!-- 3. MODALS (BANTUAN & DETAIL MAPEL)                       -->
+  <!-- ======================================================== -->
+  <div id="help-modal" class="modal-overlay" onclick="closeHelpModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-circle-question"></i> Bantuan Masuk Saku Siswa</h3>
+        <button class="btn-close" onclick="closeHelpModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>Aplikasi <b>Saku Siswa</b> dirancang khusus untuk siswa dan orang tua siswa agar dapat memantau perkembangan belajar secara transparan.</p>
+        <ul class="help-list">
+          <li><b>Apa itu NISN?</b> Nomor Induk Siswa Nasional yang terdiri dari 10 digit angka unik. Dapat dilihat pada Rapor, Kartu Pelajar, atau Ijazah SMP.</li>
+          <li><b>Bagaimana jika lupa NISN?</b> Anda juga dapat memasukkan <b>NIS Sekolah</b> (Nomor Induk Siswa) Anda.</li>
+          <li><b>Data Tidak Ditemukan?</b> Pastikan nomor yang dimasukkan sudah benar atau tanyakan ke Wali Kelas/Operator Sekolah.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-block" onclick="closeHelpModal()">Saya Mengerti</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Nilai Mapel Modal -->
+  <div id="grade-detail-modal" class="modal-overlay" onclick="closeGradeModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="grade-modal-title"><i class="fas fa-book"></i> Rincian Nilai</h3>
+        <button class="btn-close" onclick="closeGradeModal()">&times;</button>
+      </div>
+      <div class="modal-body" id="grade-modal-content">
+        <!-- Rendered via JS -->
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-block" onclick="closeGradeModal()">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pilih Siswa (Jika Hasil Pencarian Nama Lebih dari 1 Siswa) -->
+  <div id="student-select-modal" class="modal-overlay" onclick="closeStudentSelectModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-users"></i> Pilih Siswa</h3>
+        <button class="btn-close" onclick="closeStudentSelectModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="student-select-desc" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:12px;">Ditemukan beberapa siswa dengan nama yang serupa. Silakan pilih akun siswa Anda:</p>
+        <div id="student-select-list" class="student-select-list">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-block" onclick="closeStudentSelectModal()">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Ajukan Janji Temu Konseling BK -->
+  <div id="bk-appointment-modal" class="modal-overlay" onclick="closeBkAppointmentModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-hand-holding-heart text-primary"></i> Ajukan Janji Temu Konseling BK</h3>
+        <button class="btn-close" onclick="closeBkAppointmentModal()">&times;</button>
+      </div>
+      <form id="bk-appointment-form" onsubmit="submitBkAppointment(event)">
+        <div class="modal-body">
+          <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px;">
+            Siswa atau Orang Tua dapat mengajukan jadwal konsultasi tatap muka atau bimbingan dengan Guru BK SMA Negeri 1 Lasolo.
+          </p>
+
+          <div class="form-group">
+            <label for="bk-input-topic"><i class="fas fa-tag"></i> Topik / Keperluan Konseling</label>
+            <select id="bk-input-topic" class="form-control" required>
+              <option value="Konsultasi Minat, Karir & Kuliah (SNBP/SNBT)">Konsultasi Minat, Karir & Kuliah (SNBP/SNBT)</option>
+              <option value="Kendala Belajar & Kesulitan Akademik">Kendala Belajar & Kesulitan Akademik</option>
+              <option value="Konseling Masalah Pribadi / Sosial">Konseling Masalah Pribadi / Sosial</option>
+              <option value="Klarifikasi Presensi / Tata Tertib Sekolah">Klarifikasi Presensi / Tata Tertib Sekolah</option>
+              <option value="Konsultasi Orang Tua & Wali Siswa">Konsultasi Orang Tua & Wali Siswa</option>
+              <option value="Lainnya">Lainnya</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="bk-input-date"><i class="fas fa-calendar-day"></i> Usulan Tanggal Konseling</label>
+            <input type="date" id="bk-input-date" class="form-control" required>
+          </div>
+
+          <div class="form-group">
+            <label for="bk-input-time"><i class="fas fa-clock"></i> Usulan Waktu / Jam</label>
+            <input type="time" id="bk-input-time" class="form-control" value="09:00" required>
+          </div>
+
+          <div class="form-group">
+            <label for="bk-input-notes"><i class="fas fa-comment-dots"></i> Keterangan Singkat (Opsional)</label>
+            <textarea id="bk-input-notes" class="form-control" rows="3" placeholder="Tuliskan kendala atau hal yang ingin dikonsultasikan secara singkat..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeBkAppointmentModal()">Batal</button>
+          <button type="submit" class="btn btn-primary" style="flex: 2;">
+            <i class="fab fa-whatsapp"></i> Hubungi & Ajukan via WA
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="app.js"></script>
+</body>
+</html>
