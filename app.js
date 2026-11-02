@@ -25,7 +25,7 @@ let appState = {
   activeStudent: null,
   activeClass: null,
   schoolData: {
-    sekolah: "SMA Negeri 1 Lasolo",
+    sekolah: "SMA Negeri 1 Konawe Utara",
     kelas: [],
     siswa: [],
     absensi: [],
@@ -236,7 +236,7 @@ async function fetchCloudSchoolData(forceCloud = false) {
     const d = adminRow.data;
 
     const parsedData = {
-      sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Lasolo",
+      sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara",
       kelas: Array.isArray(d.kelas) ? d.kelas : [],
       siswa: Array.isArray(d.siswa) ? d.siswa : [],
       absensi: Array.isArray(d.absensi) ? d.absensi : [],
@@ -486,7 +486,7 @@ function enterMainView() {
 function renderAllViews() {
   const s = appState.activeStudent;
   const k = appState.activeClass || { nama: "-" };
-  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Lasolo";
+  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Konawe Utara";
 
   // 1. Top Navbar & Sidebar
   document.getElementById("nav-student-name").textContent = s.nama || "Siswa";
@@ -864,7 +864,7 @@ function renderScheduleTab() {
 function renderProfileTab() {
   const s = appState.activeStudent;
   const k = appState.activeClass || { nama: "-" };
-  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Lasolo";
+  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Konawe Utara";
 
   document.getElementById("prof-nama").textContent = s.nama || "-";
   document.getElementById("prof-nisn").textContent = s.nisn || "-";
@@ -1203,7 +1203,7 @@ function startDemoMode() {
 
 function getFallbackDemoData() {
   return {
-    sekolah: "SMA Negeri 1 Lasolo",
+    sekolah: "SMA Negeri 1 Konawe Utara",
     kelas: [
       { id: "k-1", nama: "X MIPA 1", tingkat: "10", waliKelasNama: "Dra. Hj. Nurhidayah, M.Pd." },
       { id: "k-2", nama: "XI IPS 2", tingkat: "11", waliKelasNama: "Bambang Sudarsono, S.Pd." }
