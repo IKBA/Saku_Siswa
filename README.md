@@ -43,8 +43,8 @@ Aplikasi ini dirancang terpisah dari aplikasi guru dengan prinsip keamanan:
 ---
 
 ## 📱 Fitur yang Tersedia
-1. **Pencarian Data Siswa**: Masukkan NISN (contoh: dari kartu pelajar atau Dapodik) atau NIS.
-2. **Mode Demo**: Tombol cepat untuk menguji tampilan aplikasi secara offline tanpa perlu terhubung ke cloud.
+1. **Autentikasi Akun Siswa**: Masukkan NISN (10 digit) dan kata sandi mandiri siswa.
+2. **Kotak Dialog Keamanan**: Saran otomatis untuk mengganti kata sandi bawaan demi perlindungan data.
 3. **Kartu Pelajar Digital**: Menampilkan identitas siswa lengkap dengan QR Code NISN.
 4. **Rekapitulasi Kehadiran**: Menghitung persentase kehadiran, jumlah Hadir, Sakit, Izin, Alpa, dan Terlambat.
 5. **Transkrip & Rapor Nilai**: Rincian per mata pelajaran (Tugas, Ulangan Harian, UTS, UAS) beserta predikat mutu.

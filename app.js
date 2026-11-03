@@ -372,7 +372,9 @@ async function handleStudentLogin(e) {
   let schoolData = await fetchCloudSchoolData();
 
   if (!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) {
-    schoolData = getFallbackDemoData();
+    hideLoading();
+    showToast("Gagal memuat database siswa. Silakan periksa koneksi internet Anda.", "error");
+    return;
   }
 
   hideLoading();
@@ -628,10 +630,12 @@ async function handleResetPasswordSubmit(e) {
 
   showLoading("Memeriksa data siswa di database SMAN Saku...");
   let schoolData = await fetchCloudSchoolData();
-  if (!schoolData || !Array.isArray(schoolData.siswa)) {
-    schoolData = getFallbackDemoData();
-  }
   hideLoading();
+
+  if (!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) {
+    showToast("Gagal memuat database siswa. Silakan periksa koneksi internet Anda.", "error");
+    return;
+  }
 
   const found = schoolData.siswa.find(s => 
     s && s.nisn && String(s.nisn).trim() === rawNisn &&
@@ -1503,66 +1507,4 @@ function escapeHtml(text) {
       "'": '&#039;'
     }[m];
   });
-}
-
-// ========================================================
-// 6. DEMO MODE (JIKA SEDANG OFFLINE ATAU INGIN COBA)
-// ========================================================
-function startDemoMode() {
-  const demoData = getFallbackDemoData();
-  appState.schoolData = demoData;
-  appState.activeStudent = demoData.siswa[0];
-  appState.activeClass = demoData.kelas[0];
-  appState.isDemo = true;
-
-  showToast("Masuk dalam Mode Demo (Data Simulasi).", "info");
-  enterMainView();
-}
-
-function getFallbackDemoData() {
-  return {
-    sekolah: "SMA Negeri 1 Konawe Utara",
-    kelas: [
-      { id: "k-1", nama: "X MIPA 1", tingkat: "10", waliKelasNama: "Dra. Hj. Nurhidayah, M.Pd." },
-      { id: "k-2", nama: "XI IPS 2", tingkat: "11", waliKelasNama: "Bambang Sudarsono, S.Pd." }
-    ],
-    siswa: [
-      { id: "s-101", nama: "Ahmad Rizky Pratama", nisn: "0071234567", nis: "24101", kelasId: "k-1", jenisKelamin: "L", noHp: "081234567890", noHpOrtu: "081298765432" },
-      { id: "s-102", nama: "Siti Rahmawati", nisn: "0077654321", nis: "24102", kelasId: "k-1", jenisKelamin: "P", noHp: "081345678901", noHpOrtu: "081387654321" }
-    ],
-    absensi: [
-      { id: "a-1", siswaId: "s-101", tanggal: "2026-10-27", status: "Hadir", mapel: "Matematika", keterangan: "Tepat waktu" },
-      { id: "a-2", siswaId: "s-101", tanggal: "2026-10-28", status: "Hadir", mapel: "Bahasa Indonesia", keterangan: "Hadir" },
-      { id: "a-3", siswaId: "s-101", tanggal: "2026-10-29", status: "Sakit", mapel: "Fisika", keterangan: "Surat dokter terlampir" },
-      { id: "a-4", siswaId: "s-101", tanggal: "2026-10-30", status: "Hadir", mapel: "Kimia", keterangan: "Hadir" },
-      { id: "a-5", siswaId: "s-101", tanggal: "2026-10-31", status: "Hadir", mapel: "Biologi", keterangan: "Hadir" }
-    ],
-    nilai: [
-      { id: "n-1", siswaId: "s-101", mapel: "Matematika", jenisNilai: "Tugas 1", nilai: 88, tanggal: "2026-10-15", keterangan: "Trigonometri" },
-      { id: "n-2", siswaId: "s-101", mapel: "Matematika", jenisNilai: "Ulangan Harian 1", nilai: 85, tanggal: "2026-10-22", keterangan: "Bab 1" },
-      { id: "n-3", siswaId: "s-101", mapel: "Matematika", jenisNilai: "UTS", nilai: 90, tanggal: "2026-10-28", keterangan: "Tengah Semester" },
-      { id: "n-4", siswaId: "s-101", mapel: "Bahasa Indonesia", jenisNilai: "Tugas", nilai: 92, tanggal: "2026-10-18", keterangan: "Teks Laporan" },
-      { id: "n-5", siswaId: "s-101", mapel: "Fisika", jenisNilai: "Ulangan", nilai: 80, tanggal: "2026-10-20", keterangan: "Dinamika Gerak" },
-      { id: "n-6", siswaId: "s-101", mapel: "Kimia", jenisNilai: "Tugas", nilai: 86, tanggal: "2026-10-25", keterangan: "Ikatan Kimia" },
-      { id: "n-7", siswaId: "s-101", mapel: "Bahasa Inggris", jenisNilai: "UTS", nilai: 95, tanggal: "2026-10-29", keterangan: "Reading & Writing" }
-    ],
-    jadwal: [
-      { id: "j-1", kelasId: "k-1", hari: "Senin", jamKe: "1-2", mapel: "Upacara & Matematika", guruNama: "Drs. Mulyadi, M.Pd." },
-      { id: "j-2", kelasId: "k-1", hari: "Senin", jamKe: "3-4", mapel: "Bahasa Indonesia", guruNama: "Siti Maryam, S.Pd." },
-      { id: "j-3", kelasId: "k-1", hari: "Selasa", jamKe: "1-2", mapel: "Fisika", guruNama: "Ahmad Dahlan, S.Pd." },
-      { id: "j-4", kelasId: "k-1", hari: "Selasa", jamKe: "3-4", mapel: "Kimia", guruNama: "Nurul Aini, S.Si." },
-      { id: "j-5", kelasId: "k-1", hari: "Rabu", jamKe: "1-2", mapel: "Biologi", guruNama: "Endang Susilowati, S.Pd." },
-      { id: "j-6", kelasId: "k-1", hari: "Kamis", jamKe: "1-2", mapel: "Bahasa Inggris", guruNama: "Fitri Handayani, M.Pd." },
-      { id: "j-7", kelasId: "k-1", hari: "Jumat", jamKe: "1-2", mapel: "Pendidikan Agama", guruNama: "Ust. Abdullah, S.Ag." }
-    ],
-    agendaBK: [
-      { id: "ag-demo-1", siswaId: "s-101", tanggal: "2026-11-04", waktu: "09:30", kegiatan: "Bimbingan Karir & Studi Lanjut Perguruan Tinggi", tempat: "Ruang Bimbingan & Konseling (BK)", status: "Terjadwal", keterangan: "Konsultasi pemilihan jurusan rumpun Sains & Teknologi SNBP/SNBT." }
-    ],
-    layananBK: [
-      { id: "bk-demo-1", siswaId: "s-101", tanggal: "2026-10-15", waktu: "10:00", jenisLayanan: "Bimbingan Kelompok", bidang: "Belajar", gejala: "Peningkatan motivasi dan manajemen waktu menjelang ujian semester.", uraian: "Siswa menunjukkan antusiasme tinggi dan komitmen belajar.", tindakLanjut: "Pemantauan berkala rapor bulanan.", status: "Selesai", urgensi: "Biasa" }
-    ],
-    catatanWali: [
-      { id: "cw-demo-1", siswaId: "s-101", tanggal: "2026-10-10", kategori: "Kedisiplinan & Tata Tertib", kasus: "Terlambat apel pagi", status: "Selesai", tindakLanjut: "Pembinaan lisan oleh wali kelas, siswa berjanji hadir lebih awal." }
-    ]
-  };
 }
