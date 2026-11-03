@@ -8,3 +8,11 @@ android/.gradle/
 android/build/
 android/app/build/
 android/capacitor-cordova-android-plugins/build/
+
+# [SEC] Lindungi file sensitif database sekolah dan kunci signing
+data-cache.json
+*.keystore
+*.jks
+.env*
+.vscode/
+

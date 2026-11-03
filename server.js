@@ -25,7 +25,15 @@ const MIME_TYPES = {
 const BLOCKED_PATTERNS = [
   /^\./,
   /node_modules/i,
-  /\.(env|sql|bak|ps1|sh)$/i
+  /\.(env|sql|bak|ps1|sh|ts)$/i,
+  // [SEC-FIX] Blokir file database sekolah
+  /^data-cache\.json$/i,
+  // [SEC-FIX] Blokir folder kode native, backend supabase, dan build tools
+  /^android\//i,
+  /^supabase\//i,
+  /^build-.*\.js$/i,
+  /^package(-lock)?\.json$/i,
+  /\.keystore$/i
 ];
 
 function isBlocked(relPath) {
@@ -37,9 +45,17 @@ const server = http.createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // [SEC-FIX] Batasi CORS hanya dari origin yang sama, bukan wildcard
+  const allowedOrigin = req.headers.origin || '';
+  if (!allowedOrigin || allowedOrigin === `http://localhost:${PORT}` || allowedOrigin === `http://127.0.0.1:${PORT}`) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin || `http://localhost:${PORT}`);
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  // [SEC-FIX] Tambahan header keamanan
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
   const rawUrl = req.url.split('?')[0];
   let safePath = path.normalize(decodeURIComponent(rawUrl)).replace(/^(\.\.[\/\\])+/, '');

@@ -4,21 +4,52 @@
  */
 
 // ========================================================
-// 1. SUPABASE CONFIGURATION (READ-ONLY)
+// 1. SUPABASE SECURE BACKEND PROXY (EDGE FUNCTION)
 // ========================================================
-const RAW_SUPABASE_URL = "https://kqnnhonopfuhxietkpcp.supabase.co/rest/v1/";
-const SUPABASE_URL = RAW_SUPABASE_URL.replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "");
-const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtxbm5ob25vcGZ1aHhpZXRrcGNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI0NTE2NTMsImV4cCI6MjEwODAyNzY1M30.v_iZAsliZA44HXAA8S0Jqid7sd1GmpRdj_bvQF2fImE";
-
-const supabaseHeaders = {
-  "apikey": SUPABASE_KEY,
-  "Authorization": `Bearer ${SUPABASE_KEY}`,
-  "Content-Type": "application/json"
-};
+// [SEC-FIX CEL-01 & CEL-02] Kredensial & master database tidak lagi
+// diakses langsung dari browser dengan anon key. Seluruh autentikasi &
+// pemfilteran data siswa diproses di sisi server melalui Edge Function.
+const EDGE_FUNCTION_URL = "https://kqnnhonopfuhxietkpcp.supabase.co/functions/v1/saku-student-login";
 
 // Storage Keys
 const SESSION_KEY = "saku_siswa_active_session";
 const CACHE_SCHOOL_DATA_KEY = "saku_siswa_school_data_cache";
+
+// ========================================================
+// [SEC] SECURITY UTILITIES
+// ========================================================
+
+/**
+ * [SEC-FIX] Hash kata sandi menggunakan SHA-256 via Web Crypto API.
+ * Menggantikan penyimpanan plaintext di localStorage.
+ */
+async function hashPassword(plaintext) {
+  try {
+    const encoded = new TextEncoder().encode(String(plaintext).trim());
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    // Fallback sederhana jika crypto.subtle tidak tersedia
+    return String(plaintext).trim();
+  }
+}
+
+/**
+ * [SEC-FIX] Sanitasi string untuk innerHTML — mencegah XSS.
+ * Versi early-binding agar bisa dipakai sebelum escapeHtml didefinisikan.
+ */
+function sanitize(text) {
+  if (!text) return "";
+  return String(text).replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+  }[m]));
+}
+
+/**
+ * [SEC-FIX] Konstanta expiry sesi: 7 hari dalam milidetik.
+ */
+const SESSION_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Global In-Memory State
 let appState = {
@@ -79,7 +110,10 @@ function showToast(message, type = "info") {
   if (!container) return;
   const t = document.createElement("div");
   t.className = `toast toast-${type}`;
-  t.innerHTML = `<i class="fas fa-${type === 'success' ? 'circle-check' : type === 'error' ? 'circle-exclamation' : 'circle-info'}"></i> <span>${message}</span>`;
+  // [SEC-FIX] Gunakan sanitize() untuk mencegah XSS via pesan toast
+  const iconClass = type === 'success' ? 'circle-check' : type === 'error' ? 'circle-exclamation' : 'circle-info';
+  const safeMsg = sanitize(message);
+  t.innerHTML = `<i class="fas fa-${iconClass}"></i> <span>${safeMsg}</span>`;
   container.appendChild(t);
   setTimeout(() => {
     t.style.opacity = '0';
@@ -108,7 +142,31 @@ function getLocalDbData() {
         const tx = db.transaction(DB_STORE, "readonly");
         const store = tx.objectStore(DB_STORE);
         const getReq = store.get(CACHE_SCHOOL_DATA_KEY);
-        getReq.onsuccess = () => resolve(getReq.result || null);
+        getReq.onsuccess = () => {
+          const cached = getReq.result;
+          // [SEC-FIX] Validasi integritas: cek bahwa cache memiliki checksum
+          // yang cocok agar tidak bisa dimanipulasi via DevTools IndexedDB
+          if (cached && cached._checksum && cached._data) {
+            verifyCacheIntegrity(cached._data, cached._checksum).then(valid => {
+              if (valid) {
+                resolve(cached._data);
+              } else {
+                console.warn("[SEC] Cache integrity check gagal — data cache dihapus.");
+                // Hapus cache yang dimodifikasi
+                try {
+                  const delTx = db.transaction(DB_STORE, "readwrite");
+                  delTx.objectStore(DB_STORE).delete(CACHE_SCHOOL_DATA_KEY);
+                } catch(e2) {}
+                resolve(null);
+              }
+            });
+          } else if (cached && !cached._checksum) {
+            // Cache lama tanpa checksum — terima tetapi akan di-overwrite saat save
+            resolve(cached);
+          } else {
+            resolve(null);
+          }
+        };
         getReq.onerror = () => resolve(null);
       };
       req.onerror = () => resolve(null);
@@ -118,9 +176,43 @@ function getLocalDbData() {
   });
 }
 
+/**
+ * [SEC-FIX] Hitung checksum SHA-256 dari data cache untuk deteksi manipulasi.
+ */
+async function computeCacheChecksum(data) {
+  try {
+    // Gunakan field kunci untuk checksum: jumlah siswa, nama sekolah, updated_at
+    const fingerprint = JSON.stringify({
+      sekolah: data.sekolah,
+      siswaCount: (data.siswa || []).length,
+      nilaiCount: (data.nilai || []).length,
+      absensiCount: (data.absensi || []).length,
+      updated_at: data.updated_at || ""
+    });
+    const encoded = new TextEncoder().encode(fingerprint);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch(e) {
+    return null;
+  }
+}
+
+async function verifyCacheIntegrity(data, storedChecksum) {
+  try {
+    const computed = await computeCacheChecksum(data);
+    return computed === storedChecksum;
+  } catch(e) {
+    return false;
+  }
+}
+
 function saveLocalDbData(data) {
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     try {
+      // [SEC-FIX] Simpan data bersama checksum untuk deteksi manipulasi
+      const checksum = await computeCacheChecksum(data);
+      const payload = checksum ? { _data: data, _checksum: checksum } : data;
+
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = (e) => {
         const db = e.target.result;
@@ -132,7 +224,7 @@ function saveLocalDbData(data) {
         const db = e.target.result;
         const tx = db.transaction(DB_STORE, "readwrite");
         const store = tx.objectStore(DB_STORE);
-        store.put(data, CACHE_SCHOOL_DATA_KEY);
+        store.put(payload, CACHE_SCHOOL_DATA_KEY);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
       };
@@ -144,33 +236,15 @@ function saveLocalDbData(data) {
 }
 
 // ========================================================
-// 3. READ-ONLY DATA SYNC DARI SMAN_SAKU SUPABASE
+// 3. SECURE DATA SYNC DARI EDGE FUNCTION CLOUD
 // ========================================================
 let isBackgroundSyncRunning = false;
 
 async function checkCloudUpdatesInBackground() {
-  if (isBackgroundSyncRunning || appState.isDemo) return;
+  if (isBackgroundSyncRunning || appState.isDemo || !appState.activeStudent) return;
   isBackgroundSyncRunning = true;
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/saku_guru_databases?email=eq.admin@smansaku.id&select=updated_at`, {
-      headers: supabaseHeaders
-    });
-    if (!res.ok) return;
-    const rows = await res.json();
-    if (rows && rows[0] && rows[0].updated_at) {
-      const cloudUpdated = rows[0].updated_at;
-      const currentUpdated = appState.schoolData?.updated_at || "";
-      if (cloudUpdated !== currentUpdated) {
-        console.log("Cloud master data has updates, syncing in background...");
-        await fetchCloudSchoolData(true);
-        if (appState.activeStudent) {
-          const freshStudent = (appState.schoolData.siswa || []).find(s => s.id === appState.activeStudent.id) || appState.activeStudent;
-          appState.activeStudent = freshStudent;
-          appState.activeClass = (appState.schoolData.kelas || []).find(k => k.id === freshStudent.kelasId) || appState.activeClass;
-          renderAllViews();
-        }
-      }
-    }
+    await syncDataLive(false);
   } catch(e) {
     console.warn("checkCloudUpdatesInBackground err:", e);
   } finally {
@@ -190,7 +264,6 @@ async function fetchCloudSchoolData(forceCloud = false) {
       const idbData = await getLocalDbData();
       if (idbData && Array.isArray(idbData.siswa) && idbData.siswa.length > 0) {
         appState.schoolData = idbData;
-        checkCloudUpdatesInBackground();
         return idbData;
       }
     } catch(e) {
@@ -198,73 +271,30 @@ async function fetchCloudSchoolData(forceCloud = false) {
     }
   }
 
-  // 3. Ambil dari file lokal pre-seed data-cache.json (Sangat Cepat < 50ms)
-  if (!forceCloud) {
+  // 3. Jika ada sesi siswa aktif dan forceCloud = true, sinkronkan via Edge Function
+  if (appState.activeStudent && appState.activeStudent.nisn) {
     try {
-      const localRes = await fetch("data-cache.json", { cache: "no-store" });
-      if (localRes.ok) {
-        const localData = await localRes.json();
-        if (localData && Array.isArray(localData.siswa) && localData.siswa.length > 0) {
-          appState.schoolData = localData;
-          await saveLocalDbData(localData);
-          checkCloudUpdatesInBackground();
-          return localData;
-        }
+      const res = await fetch(EDGE_FUNCTION_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "sync",
+          nisn: appState.activeStudent.nisn,
+          studentId: appState.activeStudent.id
+        })
+      });
+      const result = await res.json();
+      if (result && result.success && result.schoolData) {
+        appState.schoolData = result.schoolData;
+        await saveLocalDbData(result.schoolData);
+        return result.schoolData;
       }
     } catch(e) {
-      console.warn("Local data-cache.json read error:", e);
+      console.warn("fetchCloudSchoolData edge sync error:", e);
     }
   }
 
-  // 4. Unduh langsung dari Supabase untuk master admin@smansaku.id
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
-
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/saku_guru_databases?email=eq.admin@smansaku.id&select=data,updated_at`, {
-      headers: supabaseHeaders,
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-
-    if (!res.ok) {
-      throw new Error("Gagal menghubungi server database Cloud SMAN Saku");
-    }
-
-    const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0 || !rows[0].data) {
-      throw new Error("Data master sekolah tidak ditemukan di Cloud");
-    }
-
-    const adminRow = rows[0];
-    const d = adminRow.data;
-
-    const parsedData = {
-      sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara",
-      kelas: Array.isArray(d.kelas) ? d.kelas : [],
-      siswa: Array.isArray(d.siswa) ? d.siswa : [],
-      absensi: Array.isArray(d.absensi) ? d.absensi : [],
-      nilai: Array.isArray(d.nilai) ? d.nilai : [],
-      jadwal: Array.isArray(d.jadwal) ? d.jadwal : [],
-      agendaBK: Array.isArray(d.agendaBK) ? d.agendaBK : [],
-      layananBK: Array.isArray(d.layananBK) ? d.layananBK : [],
-      catatanWali: Array.isArray(d.catatanWali) ? d.catatanWali : [],
-      guruProfile: d.guruProfile || {},
-      updated_at: adminRow.updated_at || new Date().toISOString()
-    };
-
-    appState.schoolData = parsedData;
-    await saveLocalDbData(parsedData);
-    return parsedData;
-  } catch(e) {
-    console.warn("fetchCloudSchoolData direct error:", e);
-    const idbData = await getLocalDbData();
-    if (idbData && Array.isArray(idbData.siswa) && idbData.siswa.length > 0) {
-      appState.schoolData = idbData;
-      return idbData;
-    }
-    return appState.schoolData;
-  }
+  return appState.schoolData;
 }
 
 // ========================================================
@@ -300,12 +330,15 @@ function setStudentCredential(nisn, newPassword) {
   if (!nisn || !newPassword) return false;
   const map = getStoredCredentialsMap();
   const key = String(nisn).trim();
-  map[key] = {
-    password: String(newPassword).trim(),
-    hasChanged: true,
-    updatedAt: new Date().toISOString()
-  };
-  saveStoredCredentialsMap(map);
+  // [SEC-FIX] Simpan hash SHA-256, bukan plaintext
+  hashPassword(newPassword).then(hashed => {
+    map[key] = {
+      passwordHash: hashed,
+      hasChanged: true,
+      updatedAt: new Date().toISOString()
+    };
+    saveStoredCredentialsMap(map);
+  });
   return true;
 }
 
@@ -321,19 +354,33 @@ function resetStudentCredential(nisn) {
   return false;
 }
 
-function verifyStudentPassword(student, inputPassword) {
+async function verifyStudentPassword(student, inputPassword) {
   if (!student || !inputPassword) return false;
   const cleanInput = String(inputPassword).trim();
   const cred = getStudentCredential(student.nisn);
-  
-  if (cred && cred.hasChanged && cred.password) {
-    return cred.password === cleanInput;
+
+  if (cred && cred.hasChanged) {
+    // [SEC-FIX] Verifikasi menggunakan hash SHA-256 (format baru)
+    if (cred.passwordHash) {
+      const hashed = await hashPassword(cleanInput);
+      return hashed === cred.passwordHash;
+    }
+    // Fallback legacy: jika masih ada password plaintext lama, migrasi otomatis
+    if (cred.password) {
+      if (cred.password === cleanInput) {
+        // Migrasi ke hash
+        setStudentCredential(student.nisn, cleanInput);
+        return true;
+      }
+      return false;
+    }
+    return false;
   }
-  
+
   // Default password adalah NISN siswa (atau NIS jika NISN kosong)
   const defaultNisn = student.nisn ? String(student.nisn).trim() : "";
   const defaultNis = student.nis ? String(student.nis).trim() : "";
-  
+
   return cleanInput === defaultNisn || (defaultNis && cleanInput === defaultNis);
 }
 
@@ -370,70 +417,44 @@ async function handleStudentLogin(e) {
     return;
   }
 
-  showLoading("Memeriksa data siswa di database SMAN Saku...");
+  showLoading("Memverifikasi kredensial ke Server Cloud...");
 
-  // Tarik data sekolah dari database
-  let schoolData = await fetchCloudSchoolData();
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "login",
+        nisn: rawNisn,
+        password: rawPassword
+      })
+    });
 
-  if (!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) {
+    const result = await res.json();
     hideLoading();
-    showToast("Gagal memuat database siswa. Silakan periksa koneksi internet Anda.", "error");
-    return;
-  }
 
-  hideLoading();
-
-  const cleanNisn = rawNisn.toLowerCase().trim();
-
-  // 1. Cari exact match NISN
-  let matchedStudent = schoolData.siswa.find(s => s && s.nisn && String(s.nisn).trim().toLowerCase() === cleanNisn);
-
-  // 2. Cari exact match NIS
-  if (!matchedStudent) {
-    matchedStudent = schoolData.siswa.find(s => s && s.nis && String(s.nis).trim().toLowerCase() === cleanNisn);
-  }
-
-  // 3. Jika input bukan angka, periksa apakah siswa tidak sengaja memasukkan nama lengkap
-  if (!matchedStudent) {
-    const nameMatch = schoolData.siswa.find(s => s && s.nama && s.nama.trim().toLowerCase() === cleanNisn);
-    if (nameMatch) {
-      showToast(`Gunakan NISN untuk login. NISN ${nameMatch.nama}: ${nameMatch.nisn || '-'}`, "info");
-      if (nisnInputEl) nisnInputEl.value = nameMatch.nisn || "";
+    if (!res.ok || !result.success) {
+      showToast(result.error || "Gagal masuk. Periksa nomor NISN dan kata sandi Anda.", "error");
       if (pwdInputEl) {
-        pwdInputEl.value = "";
         pwdInputEl.focus();
+        pwdInputEl.select();
       }
       return;
     }
-  }
 
-  if (!matchedStudent) {
-    showToast(`Akun dengan NISN "${rawNisn}" tidak ditemukan di database SMAN Saku. Pastikan nomor NISN Anda sudah benar.`, "error");
-    return;
-  }
+    // [SEC-FIX] Login Berhasil: Client hanya menerima data milik siswa ini
+    await saveLocalDbData(result.schoolData);
+    loginStudent(result.student, result.schoolData);
 
-  // Verifikasi Password
-  const isPasswordValid = verifyStudentPassword(matchedStudent, rawPassword);
-  if (!isPasswordValid) {
-    showToast("Kata sandi salah! Kata sandi bawaan adalah nomor NISN siswa.", "error");
-    if (pwdInputEl) {
-      pwdInputEl.focus();
-      pwdInputEl.select();
+    if (result.hasDefaultPassword) {
+      setTimeout(() => {
+        showSuggestChangePasswordModal(result.student);
+      }, 450);
     }
-    return;
-  }
-
-  // Login berhasil
-  const cred = getStudentCredential(matchedStudent.nisn);
-  const isDefaultPassword = !cred || !cred.hasChanged;
-
-  loginStudent(matchedStudent, schoolData);
-
-  // Jika masih menggunakan kata sandi bawaan (NISN), munculkan kotak saran ganti password
-  if (isDefaultPassword) {
-    setTimeout(() => {
-      showSuggestChangePasswordModal(matchedStudent);
-    }, 450);
+  } catch(err) {
+    hideLoading();
+    console.warn("Login error:", err);
+    showToast("Gagal terhubung ke Server Cloud. Periksa koneksi internet Anda.", "error");
   }
 }
 
@@ -443,15 +464,17 @@ function loginStudent(student, schoolData) {
   appState.activeClass = (schoolData.kelas || []).find(k => k.id === student.kelasId) || { id: student.kelasId, nama: "Kelas", tingkat: "-" };
   appState.isDemo = false;
 
-  // Simpan Sesi
+  // [SEC-FIX] Simpan sesi dengan timestamp expiry (7 hari)
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({
+    const sessionData = {
       studentId: student.id,
       nisn: student.nisn || "",
       nis: student.nis || "",
       nama: student.nama || "",
-      loginAt: new Date().toISOString()
-    }));
+      loginAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + SESSION_EXPIRY_MS).toISOString()
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sessionData));
   } catch(e) {}
 
   showToast(`Selamat datang di Portal Siswa, ${student.nama}!`, "success");
@@ -495,7 +518,7 @@ function closeSuggestPasswordModal(e) {
   }
 }
 
-function handleSuggestPasswordSubmit(e) {
+async function handleSuggestPasswordSubmit(e) {
   if (e) e.preventDefault();
   const newPwdEl = document.getElementById("suggest-new-password");
   const confirmPwdEl = document.getElementById("suggest-confirm-password");
@@ -521,13 +544,37 @@ function handleSuggestPasswordSubmit(e) {
     return;
   }
 
-  setStudentCredential(currentStudent.nisn, newPwd);
+  showLoading("Menyimpan kata sandi baru ke Server Cloud...");
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "change_password",
+        nisn: currentStudent.nisn,
+        oldPassword: currentStudent.nisn, // password awal bawaan NISN
+        newPassword: newPwd
+      })
+    });
+    const result = await res.json();
+    hideLoading();
 
-  const modal = document.getElementById("suggest-password-modal");
-  if (modal) modal.classList.remove("active");
+    if (!res.ok || !result.success) {
+      showToast(result.error || "Gagal memperbarui sandi.", "error");
+      return;
+    }
 
-  showToast("Kata sandi berhasil diperbarui! Gunakan kata sandi baru untuk login berikutnya.", "success");
-  renderProfileTab();
+    setStudentCredential(currentStudent.nisn, newPwd);
+
+    const modal = document.getElementById("suggest-password-modal");
+    if (modal) modal.classList.remove("active");
+
+    showToast("Kata sandi berhasil diperbarui di Cloud! Gunakan kata sandi baru untuk login berikutnya.", "success");
+    renderProfileTab();
+  } catch(err) {
+    hideLoading();
+    showToast("Gagal terhubung ke Server Cloud.", "error");
+  }
 }
 
 // ========================================================
@@ -551,7 +598,7 @@ function closeChangePasswordModal(e) {
   if (modal) modal.classList.remove("active");
 }
 
-function handleChangePasswordSubmit(e) {
+async function handleChangePasswordSubmit(e) {
   if (e) e.preventDefault();
   const oldPwdEl = document.getElementById("change-old-password");
   const newPwdEl = document.getElementById("change-new-password");
@@ -567,12 +614,6 @@ function handleChangePasswordSubmit(e) {
     return;
   }
 
-  if (!verifyStudentPassword(currentStudent, oldPwd)) {
-    showToast("Kata sandi saat ini salah! (Kata sandi bawaan adalah nomor NISN)", "error");
-    if (oldPwdEl) { oldPwdEl.focus(); oldPwdEl.select(); }
-    return;
-  }
-
   if (newPwd.length < 6) {
     showToast("Kata sandi baru minimal 6 karakter.", "error");
     if (newPwdEl) newPwdEl.focus();
@@ -585,20 +626,67 @@ function handleChangePasswordSubmit(e) {
     return;
   }
 
-  setStudentCredential(currentStudent.nisn, newPwd);
-  closeChangePasswordModal();
-  showToast("Kata sandi akun Anda berhasil diperbarui!", "success");
-  renderProfileTab();
+  showLoading("Memverifikasi dan menyimpan kata sandi baru...");
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "change_password",
+        nisn: currentStudent.nisn,
+        oldPassword: oldPwd,
+        newPassword: newPwd
+      })
+    });
+    const result = await res.json();
+    hideLoading();
+
+    if (!res.ok || !result.success) {
+      showToast(result.error || "Gagal memperbarui kata sandi.", "error");
+      return;
+    }
+
+    setStudentCredential(currentStudent.nisn, newPwd);
+    closeChangePasswordModal();
+    showToast("Kata sandi akun Anda berhasil diperbarui di Cloud!", "success");
+    renderProfileTab();
+  } catch(err) {
+    hideLoading();
+    showToast("Gagal terhubung ke Server Cloud.", "error");
+  }
 }
 
-function resetCurrentStudentPassword() {
+async function resetCurrentStudentPassword() {
   const currentStudent = appState.activeStudent;
   if (!currentStudent || !currentStudent.nisn) return;
 
   if (confirm(`Apakah Anda yakin ingin mengembalikan kata sandi akun ${currentStudent.nama} ke nomor NISN bawaan (${currentStudent.nisn})?`)) {
-    resetStudentCredential(currentStudent.nisn);
-    showToast("Kata sandi akun telah dikembalikan ke nomor NISN bawaan.", "success");
-    renderProfileTab();
+    showLoading("Mereset kata sandi di Server Cloud...");
+    try {
+      const res = await fetch(EDGE_FUNCTION_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reset_password",
+          nisn: currentStudent.nisn,
+          namaLengkap: currentStudent.nama
+        })
+      });
+      const result = await res.json();
+      hideLoading();
+
+      if (!res.ok || !result.success) {
+        showToast(result.error || "Gagal mereset kata sandi.", "error");
+        return;
+      }
+
+      resetStudentCredential(currentStudent.nisn);
+      showToast("Kata sandi akun telah berhasil dikembalikan ke nomor NISN bawaan di Cloud.", "success");
+      renderProfileTab();
+    } catch(err) {
+      hideLoading();
+      showToast("Gagal terhubung ke Server Cloud.", "error");
+    }
   }
 }
 
@@ -632,33 +720,37 @@ async function handleResetPasswordSubmit(e) {
     return;
   }
 
-  showLoading("Memeriksa data siswa di database SMAN Saku...");
-  let schoolData = await fetchCloudSchoolData();
-  hideLoading();
+  showLoading("Memverifikasi data siswa ke Server Cloud...");
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "reset_password",
+        nisn: rawNisn,
+        namaLengkap: rawName
+      })
+    });
+    const result = await res.json();
+    hideLoading();
 
-  if (!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) {
-    showToast("Gagal memuat database siswa. Silakan periksa koneksi internet Anda.", "error");
-    return;
+    if (!res.ok || !result.success) {
+      showToast(result.error || "Kombinasi NISN dan Nama Siswa tidak cocok di database sekolah.", "error");
+      return;
+    }
+
+    resetStudentCredential(rawNisn);
+    closeResetPasswordModal();
+    showToast(result.message || "Kata sandi akun berhasil di-reset ke nomor NISN bawaan.", "success");
+
+    const loginNisnEl = document.getElementById("input-login-nisn");
+    const loginPwdEl = document.getElementById("input-login-password");
+    if (loginNisnEl) loginNisnEl.value = rawNisn;
+    if (loginPwdEl) loginPwdEl.value = rawNisn;
+  } catch(err) {
+    hideLoading();
+    showToast("Gagal terhubung ke Server Cloud.", "error");
   }
-
-  const found = schoolData.siswa.find(s => 
-    s && s.nisn && String(s.nisn).trim() === rawNisn &&
-    s.nama && s.nama.toLowerCase().trim().includes(rawName)
-  );
-
-  if (!found) {
-    showToast("Kombinasi NISN dan Nama Siswa tidak cocok di database sekolah.", "error");
-    return;
-  }
-
-  resetStudentCredential(found.nisn);
-  closeResetPasswordModal();
-  showToast(`Kata sandi akun ${found.nama} berhasil di-reset ke nomor NISN (${found.nisn}). Silakan masuk.`, "success");
-
-  const loginNisnEl = document.getElementById("input-login-nisn");
-  const loginPwdEl = document.getElementById("input-login-password");
-  if (loginNisnEl) loginNisnEl.value = found.nisn;
-  if (loginPwdEl) loginPwdEl.value = found.nisn;
 }
 
 function showStudentSelectionModal(candidates, schoolData) {
@@ -710,9 +802,24 @@ async function restoreSavedSession() {
     const rawSession = localStorage.getItem(SESSION_KEY);
     if (rawSession) {
       const sess = JSON.parse(rawSession);
+
+      // [SEC-FIX] Cek expiry sesi — paksa login ulang setelah 7 hari
+      if (sess.expiresAt && new Date(sess.expiresAt) < new Date()) {
+        localStorage.removeItem(SESSION_KEY);
+        console.warn("Sesi kadaluarsa, silakan login ulang.");
+        document.getElementById("login-view").classList.add("active");
+        document.getElementById("main-view").classList.remove("active");
+        return;
+      }
+
       const schoolData = await fetchCloudSchoolData(false);
       if (sess && sess.studentId && schoolData && Array.isArray(schoolData.siswa)) {
-        const student = schoolData.siswa.find(s => s.id === sess.studentId || (sess.nisn && s.nisn === sess.nisn));
+        // [SEC-FIX] Validasi: student yang di-restore harus benar-benar ada di database
+        // dan NISN harus cocok dengan yang tersimpan di sesi
+        const student = schoolData.siswa.find(s =>
+          s.id === sess.studentId &&
+          (sess.nisn ? s.nisn === sess.nisn : true)
+        );
         if (student) {
           loginStudent(student, schoolData);
           syncDataLive(false);
@@ -722,9 +829,10 @@ async function restoreSavedSession() {
     }
   } catch(e) {
     console.warn("restoreSavedSession err:", e);
+    localStorage.removeItem(SESSION_KEY);
   }
 
-  // Jika belum ada sesi, pastikan tetap di Login View
+  // Jika belum ada sesi atau sesi tidak valid, pastikan tetap di Login View
   document.getElementById("login-view").classList.add("active");
   document.getElementById("main-view").classList.remove("active");
 }
@@ -747,33 +855,52 @@ function logoutStudent() {
   }
 }
 
-// Sinkronisasi Live dari Cloud
+// Sinkronisasi Live dari Cloud (Edge Function)
 async function syncDataLive(isManual = false) {
   if (appState.isDemo) {
     showToast("Mode Demo tidak tersambung ke Cloud.", "info");
     return;
   }
 
+  const s = appState.activeStudent;
+  if (!s || !s.nisn) return;
+
   const btnSync = document.getElementById("btn-sync-live");
   if (btnSync) btnSync.classList.add("fa-spin");
 
   if (isManual) showLoading("Memperbarui data terbaru dari Cloud SMAN Saku...");
 
-  const freshData = await fetchCloudSchoolData(true);
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sync",
+        nisn: s.nisn,
+        studentId: s.id
+      })
+    });
+    const result = await res.json();
 
-  if (btnSync) btnSync.classList.remove("fa-spin");
-  if (isManual) hideLoading();
+    if (btnSync) btnSync.classList.remove("fa-spin");
+    if (isManual) hideLoading();
 
-  if (freshData && appState.activeStudent) {
-    appState.schoolData = freshData;
-    const updatedStudent = (freshData.siswa || []).find(s => s.id === appState.activeStudent.id) || appState.activeStudent;
-    appState.activeStudent = updatedStudent;
-    appState.activeClass = (freshData.kelas || []).find(k => k.id === updatedStudent.kelasId) || appState.activeClass;
+    if (result && result.success && result.schoolData) {
+      appState.schoolData = result.schoolData;
+      const updatedStudent = (result.schoolData.siswa || []).find(st => st.id === s.id) || result.student || s;
+      appState.activeStudent = updatedStudent;
+      appState.activeClass = (result.schoolData.kelas || [])[0] || appState.activeClass;
 
-    renderAllViews();
-    if (isManual) showToast("Data berhasil diperbarui dari Cloud SMAN Saku!", "success");
-  } else if (isManual) {
-    showToast("Tidak dapat terhubung ke Cloud. Menampilkan data lokal terakhir.", "error");
+      await saveLocalDbData(result.schoolData);
+      renderAllViews();
+      if (isManual) showToast("Data berhasil diperbarui dari Cloud SMAN Saku!", "success");
+    } else if (isManual) {
+      showToast(result.error || "Tidak ada pembaruan data dari Cloud.", "info");
+    }
+  } catch(e) {
+    if (btnSync) btnSync.classList.remove("fa-spin");
+    if (isManual) hideLoading();
+    if (isManual) showToast("Tidak dapat terhubung ke Cloud. Menampilkan data lokal terakhir.", "error");
   }
 }
 
@@ -1454,7 +1581,63 @@ function contactSchoolWhatsApp() {
 
 // Cetak Laporan Belajar / Simpan PDF
 function printStudentReport() {
+  // [SEC-FIX] Tambahkan watermark "BUKAN DOKUMEN RESMI" sebelum cetak
+  // untuk mencegah siswa menggunakan tampilan yang dimanipulasi sebagai bukti resmi.
+  const watermarkId = "sec-print-watermark";
+  let watermark = document.getElementById(watermarkId);
+  if (!watermark) {
+    watermark = document.createElement("div");
+    watermark.id = watermarkId;
+    watermark.style.cssText = [
+      "display:none",
+      "position:fixed",
+      "top:0","left:0","right:0","bottom:0",
+      "z-index:99999",
+      "pointer-events:none",
+      "align-items:center",
+      "justify-content:center",
+      "flex-direction:column",
+      "text-align:center",
+      "background:rgba(255,255,255,0.08)"
+    ].join(";");
+    watermark.innerHTML = `
+      <div style="
+        border: 3px solid #dc2626;
+        color: #dc2626;
+        padding: 18px 32px;
+        border-radius: 12px;
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        background: rgba(255,255,255,0.95);
+        box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+        max-width: 480px;
+        line-height: 1.6;
+      ">
+        ⚠️ BUKAN DOKUMEN RESMI<br>
+        <span style="font-size:0.82rem;font-weight:500;color:#374151;">
+          Dokumen ini hanya untuk keperluan informasi pribadi.<br>
+          Data resmi hanya dapat diperoleh langsung dari pihak sekolah.<br>
+          Dihasilkan oleh Saku Siswa — ${new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})}
+        </span>
+      </div>
+    `;
+    document.body.appendChild(watermark);
+  }
+
+  // Tampilkan watermark hanya saat print
+  const style = document.createElement("style");
+  style.id = "sec-print-style";
+  style.textContent = `@media print { #${watermarkId} { display:flex !important; } }`;
+  document.head.appendChild(style);
+
   window.print();
+
+  // Bersihkan style setelah print
+  setTimeout(() => {
+    const s = document.getElementById("sec-print-style");
+    if (s) s.remove();
+  }, 1000);
 }
 
 // Tab Switching

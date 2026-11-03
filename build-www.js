@@ -15,7 +15,6 @@ const filesToCopy = [
   'index.html',
   'style.css',
   'app.js',
-  'data-cache.json',
   'manifest.json',
   'sw.js',
   'icon.png'
