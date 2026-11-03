@@ -1,11 +1,17 @@
 {
   "name": "saku-siswa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Portal Digital Presensi, Nilai & Jadwal Siswa/Orang Tua",
   "main": "index.html",
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:www": "node build-www.js",
+    "sync:android": "node build-www.js && npx cap sync android",
+    "build:apk": "node build-apk.js",
+    "build:bundle": "node build-bundle.js",
+    "build:all": "node build-bundle.js && node build-apk.js",
+    "open:android": "npx cap open android"
   },
   "keywords": [
     "saku-siswa",
@@ -14,6 +20,13 @@
     "raport-digital",
     "presensi-siswa"
   ],
-  "author": "SMAN Saku",
-  "license": "ISC"
+  "author": "SMAN 1 Konawe Utara",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/core": "^8.5.2"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.5.2",
+    "@capacitor/cli": "^8.5.2"
+  }
 }

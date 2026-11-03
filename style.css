@@ -1535,3 +1535,168 @@ body {
   max-width: 380px;
   margin: 0 auto;
 }
+
+/* ========================================================
+   AUTHENTICATION & PASSWORD MANAGEMENT
+   ======================================================== */
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input-wrapper .form-control {
+  padding-right: 48px;
+}
+
+.btn-toggle-eye {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 8px 10px;
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  transition: all 0.2s ease;
+  z-index: 2;
+}
+
+.btn-toggle-eye:hover {
+  color: var(--primary);
+  background: rgba(2, 132, 199, 0.08);
+}
+
+.login-links-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.login-links-row .btn-link {
+  font-size: 0.82rem;
+}
+
+.dot-separator {
+  color: var(--border-color);
+  font-weight: bold;
+}
+
+/* Modal Suggest Password */
+.modal-box-suggest {
+  max-width: 520px;
+}
+
+.modal-header-suggest {
+  background: linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 100%);
+  border-bottom: 1px solid #bae6fd;
+}
+
+.modal-header-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.suggest-badge-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.28);
+  flex-shrink: 0;
+}
+
+.modal-subtitle {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.suggest-alert-box {
+  display: flex;
+  gap: 14px;
+  background: #fefce8;
+  border: 1px solid #fde047;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  align-items: flex-start;
+}
+
+.suggest-alert-icon {
+  font-size: 1.4rem;
+  color: #d97706;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.suggest-alert-content strong {
+  color: #854d0e;
+  font-size: 0.92rem;
+}
+
+.suggest-alert-content p {
+  margin: 4px 0 0 0;
+  font-size: 0.84rem;
+  color: #713f12;
+  line-height: 1.5;
+}
+
+.modal-footer-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* Badges Status Password di Profil */
+.badge-pwd-default {
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge-pwd-custom {
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-warning {
+  background: #f59e0b;
+  color: #ffffff;
+}
+
+.btn-warning:hover {
+  background: #d97706;
+}

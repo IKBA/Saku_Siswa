@@ -264,21 +264,111 @@ async function fetchCloudSchoolData(forceCloud = false) {
 }
 
 // ========================================================
-// 4. AUTENTIKASI SISWA DENGAN NAMA / NISN / NIS
+// 4. CREDENTIALS & AUTENTIKASI SISWA (AKUN & SANDI NISN)
 // ========================================================
+const CREDENTIALS_KEY = "saku_siswa_student_credentials";
+
+function getStoredCredentialsMap() {
+  try {
+    const raw = localStorage.getItem(CREDENTIALS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveStoredCredentialsMap(map) {
+  try {
+    localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(map));
+  } catch (e) {
+    console.warn("saveStoredCredentialsMap error:", e);
+  }
+}
+
+function getStudentCredential(nisn) {
+  if (!nisn) return null;
+  const map = getStoredCredentialsMap();
+  const key = String(nisn).trim();
+  return map[key] || null;
+}
+
+function setStudentCredential(nisn, newPassword) {
+  if (!nisn || !newPassword) return false;
+  const map = getStoredCredentialsMap();
+  const key = String(nisn).trim();
+  map[key] = {
+    password: String(newPassword).trim(),
+    hasChanged: true,
+    updatedAt: new Date().toISOString()
+  };
+  saveStoredCredentialsMap(map);
+  return true;
+}
+
+function resetStudentCredential(nisn) {
+  if (!nisn) return false;
+  const map = getStoredCredentialsMap();
+  const key = String(nisn).trim();
+  if (map[key]) {
+    delete map[key];
+    saveStoredCredentialsMap(map);
+    return true;
+  }
+  return false;
+}
+
+function verifyStudentPassword(student, inputPassword) {
+  if (!student || !inputPassword) return false;
+  const cleanInput = String(inputPassword).trim();
+  const cred = getStudentCredential(student.nisn);
+  
+  if (cred && cred.hasChanged && cred.password) {
+    return cred.password === cleanInput;
+  }
+  
+  // Default password adalah NISN siswa (atau NIS jika NISN kosong)
+  const defaultNisn = student.nisn ? String(student.nisn).trim() : "";
+  const defaultNis = student.nis ? String(student.nis).trim() : "";
+  
+  return cleanInput === defaultNisn || (defaultNis && cleanInput === defaultNis);
+}
+
+function togglePasswordVisibility(inputId, btnEl) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const isPassword = input.type === "password";
+  input.type = isPassword ? "text" : "password";
+  if (btnEl) {
+    const icon = btnEl.querySelector("i");
+    if (icon) {
+      icon.className = isPassword ? "fas fa-eye-slash" : "fas fa-eye";
+    }
+  }
+}
+
 async function handleStudentLogin(e) {
   if (e) e.preventDefault();
-  const inputEl = document.getElementById("input-nisn");
-  const rawInput = (inputEl.value || "").trim();
+  const nisnInputEl = document.getElementById("input-login-nisn") || document.getElementById("input-nisn");
+  const pwdInputEl = document.getElementById("input-login-password");
 
-  if (!rawInput) {
-    showToast("Silakan masukkan Nama Siswa, NISN, atau NIS.", "error");
+  const rawNisn = (nisnInputEl ? nisnInputEl.value : "").trim();
+  const rawPassword = (pwdInputEl ? pwdInputEl.value : "").trim();
+
+  if (!rawNisn) {
+    showToast("Silakan masukkan nomor NISN siswa.", "error");
+    if (nisnInputEl) nisnInputEl.focus();
     return;
   }
 
-  showLoading("Mencari data siswa di database...");
+  if (!rawPassword) {
+    showToast("Silakan masukkan kata sandi.", "error");
+    if (pwdInputEl) pwdInputEl.focus();
+    return;
+  }
 
-  // Tarik data sekolah
+  showLoading("Memeriksa data siswa di database SMAN Saku...");
+
+  // Tarik data sekolah dari database
   let schoolData = await fetchCloudSchoolData();
 
   if (!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) {
@@ -287,58 +377,58 @@ async function handleStudentLogin(e) {
 
   hideLoading();
 
-  const cleanInput = rawInput.toLowerCase().trim();
+  const cleanNisn = rawNisn.toLowerCase().trim();
 
   // 1. Cari exact match NISN
-  let matchedStudent = schoolData.siswa.find(s => s && s.nisn && String(s.nisn).trim().toLowerCase() === cleanInput);
+  let matchedStudent = schoolData.siswa.find(s => s && s.nisn && String(s.nisn).trim().toLowerCase() === cleanNisn);
 
   // 2. Cari exact match NIS
   if (!matchedStudent) {
-    matchedStudent = schoolData.siswa.find(s => s && s.nis && String(s.nis).trim().toLowerCase() === cleanInput);
+    matchedStudent = schoolData.siswa.find(s => s && s.nis && String(s.nis).trim().toLowerCase() === cleanNisn);
   }
 
-  // 3. Cari exact match Nama Lengkap
+  // 3. Jika input bukan angka, periksa apakah siswa tidak sengaja memasukkan nama lengkap
   if (!matchedStudent) {
-    matchedStudent = schoolData.siswa.find(s => s && s.nama && s.nama.trim().toLowerCase() === cleanInput);
-  }
-
-  // 4. Cari jika ada kata dalam Nama Lengkap yang cocok persis
-  if (!matchedStudent) {
-    const wordCandidates = schoolData.siswa.filter(s => {
-      if (!s || !s.nama) return false;
-      const words = s.nama.toLowerCase().split(/\s+/);
-      return words.includes(cleanInput);
-    });
-
-    if (wordCandidates.length === 1) {
-      matchedStudent = wordCandidates[0];
-    } else if (wordCandidates.length > 1) {
-      showStudentSelectionModal(wordCandidates, schoolData);
-      return;
-    }
-  }
-
-  // 5. Cari jika Nama mengandung substring input (Partial Match)
-  if (!matchedStudent) {
-    const partialCandidates = schoolData.siswa.filter(s => {
-      if (!s || !s.nama) return false;
-      return s.nama.toLowerCase().includes(cleanInput);
-    });
-
-    if (partialCandidates.length === 1) {
-      matchedStudent = partialCandidates[0];
-    } else if (partialCandidates.length > 1) {
-      showStudentSelectionModal(partialCandidates, schoolData);
+    const nameMatch = schoolData.siswa.find(s => s && s.nama && s.nama.trim().toLowerCase() === cleanNisn);
+    if (nameMatch) {
+      showToast(`Gunakan NISN untuk login. NISN ${nameMatch.nama}: ${nameMatch.nisn || '-'}`, "info");
+      if (nisnInputEl) nisnInputEl.value = nameMatch.nisn || "";
+      if (pwdInputEl) {
+        pwdInputEl.value = "";
+        pwdInputEl.focus();
+      }
       return;
     }
   }
 
   if (!matchedStudent) {
-    showToast(`Data siswa dengan nama/nomor "${rawInput}" tidak ditemukan. Pastikan ejaan nama atau NISN sudah benar.`, "error");
+    showToast(`Akun dengan NISN "${rawNisn}" tidak ditemukan di database SMAN Saku. Pastikan nomor NISN Anda sudah benar.`, "error");
     return;
   }
 
+  // Verifikasi Password
+  const isPasswordValid = verifyStudentPassword(matchedStudent, rawPassword);
+  if (!isPasswordValid) {
+    showToast("Kata sandi salah! Kata sandi bawaan adalah nomor NISN siswa.", "error");
+    if (pwdInputEl) {
+      pwdInputEl.focus();
+      pwdInputEl.select();
+    }
+    return;
+  }
+
+  // Login berhasil
+  const cred = getStudentCredential(matchedStudent.nisn);
+  const isDefaultPassword = !cred || !cred.hasChanged;
+
   loginStudent(matchedStudent, schoolData);
+
+  // Jika masih menggunakan kata sandi bawaan (NISN), munculkan kotak saran ganti password
+  if (isDefaultPassword) {
+    setTimeout(() => {
+      showSuggestChangePasswordModal(matchedStudent);
+    }, 450);
+  }
 }
 
 function loginStudent(student, schoolData) {
@@ -360,6 +450,207 @@ function loginStudent(student, schoolData) {
 
   showToast(`Selamat datang di Portal Siswa, ${student.nama}!`, "success");
   enterMainView();
+}
+
+// ========================================================
+// KOTAK SARAN GANTI PASSWORD (FIRST-TIME / DEFAULT PWD)
+// ========================================================
+function showSuggestChangePasswordModal(student) {
+  const modal = document.getElementById("suggest-password-modal");
+  const nameEl = document.getElementById("suggest-student-name");
+  const newPwdEl = document.getElementById("suggest-new-password");
+  const confirmPwdEl = document.getElementById("suggest-confirm-password");
+
+  if (!modal) return;
+  if (nameEl && student) {
+    nameEl.textContent = student.nama || "Siswa";
+  }
+  if (newPwdEl) {
+    newPwdEl.value = "";
+    newPwdEl.type = "password";
+  }
+  if (confirmPwdEl) {
+    confirmPwdEl.value = "";
+    confirmPwdEl.type = "password";
+  }
+
+  modal.classList.add("active");
+}
+
+function dismissSuggestPasswordModal() {
+  const modal = document.getElementById("suggest-password-modal");
+  if (modal) modal.classList.remove("active");
+  showToast("Pengingat: Anda dapat mengganti kata sandi kapan saja melalui menu Profil.", "info");
+}
+
+function closeSuggestPasswordModal(e) {
+  if (e && e.target && e.target.id === "suggest-password-modal") {
+    dismissSuggestPasswordModal();
+  }
+}
+
+function handleSuggestPasswordSubmit(e) {
+  if (e) e.preventDefault();
+  const newPwdEl = document.getElementById("suggest-new-password");
+  const confirmPwdEl = document.getElementById("suggest-confirm-password");
+
+  const newPwd = (newPwdEl ? newPwdEl.value : "").trim();
+  const confirmPwd = (confirmPwdEl ? confirmPwdEl.value : "").trim();
+
+  if (newPwd.length < 6) {
+    showToast("Kata sandi baru minimal 6 karakter.", "error");
+    if (newPwdEl) newPwdEl.focus();
+    return;
+  }
+
+  if (newPwd !== confirmPwd) {
+    showToast("Konfirmasi kata sandi tidak cocok. Mohon ulangi.", "error");
+    if (confirmPwdEl) confirmPwdEl.focus();
+    return;
+  }
+
+  const currentStudent = appState.activeStudent;
+  if (!currentStudent || !currentStudent.nisn) {
+    showToast("Gagal memperbarui sandi: sesi siswa tidak valid.", "error");
+    return;
+  }
+
+  setStudentCredential(currentStudent.nisn, newPwd);
+
+  const modal = document.getElementById("suggest-password-modal");
+  if (modal) modal.classList.remove("active");
+
+  showToast("Kata sandi berhasil diperbarui! Gunakan kata sandi baru untuk login berikutnya.", "success");
+  renderProfileTab();
+}
+
+// ========================================================
+// PENGATURAN GANTI KATA SANDI (DARI MENU PROFIL)
+// ========================================================
+function openChangePasswordModal() {
+  const modal = document.getElementById("change-password-modal");
+  const oldPwdEl = document.getElementById("change-old-password");
+  const newPwdEl = document.getElementById("change-new-password");
+  const confirmPwdEl = document.getElementById("change-confirm-password");
+
+  if (oldPwdEl) { oldPwdEl.value = ""; oldPwdEl.type = "password"; }
+  if (newPwdEl) { newPwdEl.value = ""; newPwdEl.type = "password"; }
+  if (confirmPwdEl) { confirmPwdEl.value = ""; confirmPwdEl.type = "password"; }
+
+  if (modal) modal.classList.add("active");
+}
+
+function closeChangePasswordModal(e) {
+  const modal = document.getElementById("change-password-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function handleChangePasswordSubmit(e) {
+  if (e) e.preventDefault();
+  const oldPwdEl = document.getElementById("change-old-password");
+  const newPwdEl = document.getElementById("change-new-password");
+  const confirmPwdEl = document.getElementById("change-confirm-password");
+
+  const oldPwd = (oldPwdEl ? oldPwdEl.value : "").trim();
+  const newPwd = (newPwdEl ? newPwdEl.value : "").trim();
+  const confirmPwd = (confirmPwdEl ? confirmPwdEl.value : "").trim();
+
+  const currentStudent = appState.activeStudent;
+  if (!currentStudent || !currentStudent.nisn) {
+    showToast("Sesi siswa tidak valid.", "error");
+    return;
+  }
+
+  if (!verifyStudentPassword(currentStudent, oldPwd)) {
+    showToast("Kata sandi saat ini salah! (Kata sandi bawaan adalah nomor NISN)", "error");
+    if (oldPwdEl) { oldPwdEl.focus(); oldPwdEl.select(); }
+    return;
+  }
+
+  if (newPwd.length < 6) {
+    showToast("Kata sandi baru minimal 6 karakter.", "error");
+    if (newPwdEl) newPwdEl.focus();
+    return;
+  }
+
+  if (newPwd !== confirmPwd) {
+    showToast("Konfirmasi kata sandi tidak cocok. Mohon ulangi.", "error");
+    if (confirmPwdEl) confirmPwdEl.focus();
+    return;
+  }
+
+  setStudentCredential(currentStudent.nisn, newPwd);
+  closeChangePasswordModal();
+  showToast("Kata sandi akun Anda berhasil diperbarui!", "success");
+  renderProfileTab();
+}
+
+function resetCurrentStudentPassword() {
+  const currentStudent = appState.activeStudent;
+  if (!currentStudent || !currentStudent.nisn) return;
+
+  if (confirm(`Apakah Anda yakin ingin mengembalikan kata sandi akun ${currentStudent.nama} ke nomor NISN bawaan (${currentStudent.nisn})?`)) {
+    resetStudentCredential(currentStudent.nisn);
+    showToast("Kata sandi akun telah dikembalikan ke nomor NISN bawaan.", "success");
+    renderProfileTab();
+  }
+}
+
+// ========================================================
+// RESET SANDI DARI HALAMAN LOGIN (LUPA PASSWORD KUSTOM)
+// ========================================================
+function openResetPasswordModal() {
+  const modal = document.getElementById("reset-password-modal");
+  const nisnEl = document.getElementById("reset-nisn");
+  const nameEl = document.getElementById("reset-nama");
+  if (nisnEl) nisnEl.value = "";
+  if (nameEl) nameEl.value = "";
+  if (modal) modal.classList.add("active");
+}
+
+function closeResetPasswordModal(e) {
+  const modal = document.getElementById("reset-password-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+async function handleResetPasswordSubmit(e) {
+  if (e) e.preventDefault();
+  const nisnEl = document.getElementById("reset-nisn");
+  const nameEl = document.getElementById("reset-nama");
+
+  const rawNisn = (nisnEl ? nisnEl.value : "").trim();
+  const rawName = (nameEl ? nameEl.value : "").toLowerCase().trim();
+
+  if (!rawNisn || !rawName) {
+    showToast("Silakan lengkapi NISN dan Nama Lengkap siswa.", "error");
+    return;
+  }
+
+  showLoading("Memeriksa data siswa di database SMAN Saku...");
+  let schoolData = await fetchCloudSchoolData();
+  if (!schoolData || !Array.isArray(schoolData.siswa)) {
+    schoolData = getFallbackDemoData();
+  }
+  hideLoading();
+
+  const found = schoolData.siswa.find(s => 
+    s && s.nisn && String(s.nisn).trim() === rawNisn &&
+    s.nama && s.nama.toLowerCase().trim().includes(rawName)
+  );
+
+  if (!found) {
+    showToast("Kombinasi NISN dan Nama Siswa tidak cocok di database sekolah.", "error");
+    return;
+  }
+
+  resetStudentCredential(found.nisn);
+  closeResetPasswordModal();
+  showToast(`Kata sandi akun ${found.nama} berhasil di-reset ke nomor NISN (${found.nisn}). Silakan masuk.`, "success");
+
+  const loginNisnEl = document.getElementById("input-login-nisn");
+  const loginPwdEl = document.getElementById("input-login-password");
+  if (loginNisnEl) loginNisnEl.value = found.nisn;
+  if (loginPwdEl) loginPwdEl.value = found.nisn;
 }
 
 function showStudentSelectionModal(candidates, schoolData) {
@@ -438,7 +729,12 @@ function logoutStudent() {
 
     document.getElementById("main-view").classList.remove("active");
     document.getElementById("login-view").classList.add("active");
-    document.getElementById("input-nisn").value = "";
+    
+    const nisnEl = document.getElementById("input-login-nisn") || document.getElementById("input-nisn");
+    const pwdEl = document.getElementById("input-login-password");
+    if (nisnEl) nisnEl.value = "";
+    if (pwdEl) pwdEl.value = "";
+    
     showToast("Anda telah keluar dari aplikasi.", "info");
   }
 }
@@ -863,6 +1159,7 @@ function renderScheduleTab() {
 // TAB 5: PROFIL SISWA
 function renderProfileTab() {
   const s = appState.activeStudent;
+  if (!s) return;
   const k = appState.activeClass || { nama: "-" };
   const sch = appState.schoolData.sekolah || "SMA Negeri 1 Konawe Utara";
 
@@ -872,6 +1169,27 @@ function renderProfileTab() {
   document.getElementById("prof-kelas").textContent = k.nama || "-";
   document.getElementById("prof-jk").textContent = s.jenisKelamin === "L" ? "Laki-laki" : s.jenisKelamin === "P" ? "Perempuan" : (s.jenisKelamin || "-");
   document.getElementById("prof-hp").textContent = s.noHp || "-";
+
+  // Status Keamanan & Kata Sandi Siswa
+  const creds = getStudentCredential(s.nisn);
+  const statusEl = document.getElementById("prof-pwd-status");
+  const updatedEl = document.getElementById("prof-pwd-updated");
+  const resetBtn = document.getElementById("btn-reset-default-pwd");
+
+  if (statusEl) {
+    if (creds && creds.hasChanged) {
+      statusEl.innerHTML = '<span class="badge-pwd-custom"><i class="fas fa-circle-check"></i> Sandi Kustom Aktif (Aman)</span>';
+      if (updatedEl) {
+        const d = new Date(creds.updatedAt);
+        updatedEl.textContent = isNaN(d.getTime()) ? "Telah diperbarui" : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      }
+      if (resetBtn) resetBtn.style.display = "block";
+    } else {
+      statusEl.innerHTML = '<span class="badge-pwd-default"><i class="fas fa-triangle-exclamation"></i> Bawaan (NISN) - Disarankan Ganti</span>';
+      if (updatedEl) updatedEl.textContent = "Belum pernah diubah";
+      if (resetBtn) resetBtn.style.display = "none";
+    }
+  }
 
   document.getElementById("prof-wali").textContent = k.waliKelasNama || k.waliKelasEmail || "Wali Kelas";
   document.getElementById("prof-hportu").textContent = s.noHpOrtu || "-";

@@ -63,33 +63,65 @@
         <!-- Form Login -->
         <form id="student-login-form" onsubmit="handleStudentLogin(event)">
           <div class="form-group">
-            <label for="input-nisn"><i class="fas fa-user-graduate"></i> Masukkan Nama Siswa, NISN, atau NIS</label>
+            <label for="input-login-nisn"><i class="fas fa-id-card"></i> Akun / NISN Siswa</label>
             <div class="input-with-icon">
               <input 
                 type="text" 
-                id="input-nisn" 
+                id="input-login-nisn" 
                 class="form-control" 
-                placeholder="Ketik nama lengkap siswa, NISN, atau NIS" 
+                placeholder="Masukkan 10 digit NISN siswa" 
                 required 
-                autocomplete="off"
+                autocomplete="username"
+                inputmode="numeric"
               >
-              <i class="fas fa-search input-icon"></i>
+              <i class="fas fa-id-card input-icon"></i>
             </div>
-            <small class="form-hint">Contoh: <strong>ADITYA</strong> atau <strong>102021287</strong></small>
+            <small class="form-hint">Nomor Induk Siswa Nasional dari database sekolah (Contoh: <strong>102021287</strong>)</small>
+          </div>
+
+          <div class="form-group">
+            <label for="input-login-password"><i class="fas fa-lock"></i> Kata Sandi (Password)</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="input-login-password" 
+                class="form-control" 
+                placeholder="Masukkan kata sandi akun" 
+                required 
+                autocomplete="current-password"
+              >
+              <i class="fas fa-key input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('input-login-password', this)" 
+                title="Lihat / Sembunyikan Kata Sandi"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+            <small class="form-hint"><i class="fas fa-circle-info"></i> Kata sandi awal/bawaan adalah <strong>nomor NISN</strong> siswa.</small>
           </div>
 
           <div class="form-actions">
             <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block btn-lg">
-              <i class="fas fa-arrow-right-to-bracket"></i> Masuk ke Portal Siswa
+              <i class="fas fa-arrow-right-to-bracket"></i> Masuk ke Akun Siswa
             </button>
           </div>
         </form>
 
         <!-- Quick Demo & Offline Info -->
         <div class="login-footer">
-          <button type="button" class="btn-link" onclick="openHelpModal()">
-            <i class="fas fa-circle-question"></i> Bantuan / Lupa NISN?
-          </button>
+          <div class="login-links-row">
+            <button type="button" class="btn-link" onclick="openResetPasswordModal()">
+              <i class="fas fa-rotate-left"></i> Lupa Sandi? (Reset ke NISN)
+            </button>
+            <span class="dot-separator">•</span>
+            <button type="button" class="btn-link" onclick="openHelpModal()">
+              <i class="fas fa-circle-question"></i> Bantuan Masuk
+            </button>
+          </div>
           <div class="divider"><span>atau</span></div>
           <button type="button" class="btn btn-outline btn-sm btn-block" onclick="startDemoMode()">
             <i class="fas fa-eye"></i> Masuk Menggunakan Data Demo
@@ -466,6 +498,33 @@
               </div>
             </div>
 
+            <!-- Keamanan & Kata Sandi Akun -->
+            <div class="content-card">
+              <div class="content-card-header">
+                <h3><i class="fas fa-shield-halved"></i> Keamanan Akun & Kata Sandi</h3>
+              </div>
+              <div class="card-inner-details">
+                <div class="detail-row">
+                  <span class="detail-label">Status Sandi</span>
+                  <span class="detail-value" id="prof-pwd-status">
+                    <span class="badge-pwd-default"><i class="fas fa-triangle-exclamation"></i> Bawaan (NISN)</span>
+                  </span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Pembaruan Terakhir</span>
+                  <span class="detail-value" id="prof-pwd-updated">Belum pernah diubah</span>
+                </div>
+              </div>
+              <div class="profile-actions-box" style="margin-top: 14px; gap: 8px;">
+                <button class="btn btn-primary btn-block" onclick="openChangePasswordModal()">
+                  <i class="fas fa-key"></i> Ganti Kata Sandi
+                </button>
+                <button class="btn btn-outline btn-block" id="btn-reset-default-pwd" onclick="resetCurrentStudentPassword()" style="display:none;">
+                  <i class="fas fa-rotate-left"></i> Kembalikan ke Sandi Bawaan (NISN)
+                </button>
+              </div>
+            </div>
+
             <!-- Data Orang Tua & Wali Kelas -->
             <div class="content-card">
               <div class="content-card-header">
@@ -535,8 +594,223 @@
   </section>
 
   <!-- ======================================================== -->
-  <!-- 3. MODALS (BANTUAN & DETAIL MAPEL)                       -->
+  <!-- 3. MODALS (BANTUAN, DETAIL MAPEL, KEAMANAN KATA SANDI)   -->
   <!-- ======================================================== -->
+
+  <!-- Modal Saran Ganti Password (Muncul Otomatis saat Pertama Kali Masuk dengan Sandi NISN Bawaan) -->
+  <div id="suggest-password-modal" class="modal-overlay" onclick="closeSuggestPasswordModal(event)">
+    <div class="modal-box modal-box-suggest" onclick="event.stopPropagation()">
+      <div class="modal-header modal-header-suggest">
+        <div class="modal-header-title-group">
+          <div class="suggest-badge-icon"><i class="fas fa-shield-halved"></i></div>
+          <div>
+            <h3>Saran Keamanan Akun</h3>
+            <span class="modal-subtitle">Ganti Kata Sandi Bawaan</span>
+          </div>
+        </div>
+        <button class="btn-close" onclick="dismissSuggestPasswordModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="suggest-alert-box">
+          <div class="suggest-alert-icon"><i class="fas fa-triangle-exclamation"></i></div>
+          <div class="suggest-alert-content">
+            <strong>Halo, <span id="suggest-student-name">Siswa</span>!</strong>
+            <p>Akun Anda saat ini masih menggunakan <b>NISN</b> sebagai kata sandi awal. Demi melindungi privasi data transkrip nilai, presensi, dan informasi belajar Anda, kami sangat menyarankan untuk membuat kata sandi baru sekarang.</p>
+          </div>
+        </div>
+
+        <form id="suggest-password-form" onsubmit="handleSuggestPasswordSubmit(event)">
+          <div class="form-group">
+            <label for="suggest-new-password"><i class="fas fa-lock"></i> Kata Sandi Baru</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="suggest-new-password" 
+                class="form-control" 
+                placeholder="Minimal 6 karakter" 
+                required 
+                autocomplete="new-password"
+              >
+              <i class="fas fa-key input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('suggest-new-password', this)" 
+                title="Lihat / Sembunyikan Kata Sandi"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="suggest-confirm-password"><i class="fas fa-check-double"></i> Ulangi Kata Sandi Baru</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="suggest-confirm-password" 
+                class="form-control" 
+                placeholder="Ketik ulang kata sandi baru" 
+                required 
+                autocomplete="new-password"
+              >
+              <i class="fas fa-lock input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('suggest-confirm-password', this)" 
+                title="Lihat / Sembunyikan Kata Sandi"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+            <small class="form-hint" id="suggest-pwd-hint"><i class="fas fa-circle-info"></i> Buat kata sandi yang mudah diingat oleh Anda atau orang tua.</small>
+          </div>
+
+          <div class="modal-footer-stacked">
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+              <i class="fas fa-shield-check"></i> Simpan Kata Sandi Baru
+            </button>
+            <button type="button" class="btn btn-outline btn-block" onclick="dismissSuggestPasswordModal()">
+              <i class="fas fa-clock"></i> Nanti Saja (Tetap Gunakan NISN)
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Ganti Kata Sandi (Dari Pengaturan Profil) -->
+  <div id="change-password-modal" class="modal-overlay" onclick="closeChangePasswordModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-key"></i> Ganti Kata Sandi Akun</h3>
+        <button class="btn-close" onclick="closeChangePasswordModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="change-password-form" onsubmit="handleChangePasswordSubmit(event)">
+          <div class="form-group">
+            <label for="change-old-password"><i class="fas fa-lock-open"></i> Kata Sandi Saat Ini</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="change-old-password" 
+                class="form-control" 
+                placeholder="Masukkan sandi saat ini (atau NISN)" 
+                required 
+                autocomplete="current-password"
+              >
+              <i class="fas fa-key input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('change-old-password', this)" 
+                title="Lihat / Sembunyikan"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+            <small class="form-hint">Jika belum pernah diubah, gunakan nomor NISN Anda.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="change-new-password"><i class="fas fa-lock"></i> Kata Sandi Baru</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="change-new-password" 
+                class="form-control" 
+                placeholder="Minimal 6 karakter" 
+                required 
+                autocomplete="new-password"
+              >
+              <i class="fas fa-shield-halved input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('change-new-password', this)" 
+                title="Lihat / Sembunyikan"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="change-confirm-password"><i class="fas fa-check-double"></i> Ulangi Kata Sandi Baru</label>
+            <div class="input-with-icon password-input-wrapper">
+              <input 
+                type="password" 
+                id="change-confirm-password" 
+                class="form-control" 
+                placeholder="Ketik ulang kata sandi baru" 
+                required 
+                autocomplete="new-password"
+              >
+              <i class="fas fa-lock input-icon"></i>
+              <button 
+                type="button" 
+                class="btn-toggle-eye" 
+                onclick="togglePasswordVisibility('change-confirm-password', this)" 
+                title="Lihat / Sembunyikan"
+                tabindex="-1"
+              >
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-footer-stacked">
+            <button type="submit" class="btn btn-primary btn-block">
+              <i class="fas fa-check"></i> Simpan Perubahan Kata Sandi
+            </button>
+            <button type="button" class="btn btn-secondary btn-block" onclick="closeChangePasswordModal()">
+              Batal
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Reset Kata Sandi (Jika Lupa Password Kustom) -->
+  <div id="reset-password-modal" class="modal-overlay" onclick="closeResetPasswordModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-rotate-left"></i> Reset Sandi ke NISN Bawaan</h3>
+        <button class="btn-close" onclick="closeResetPasswordModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom:14px; color:var(--text-muted); font-size:0.88rem; line-height:1.45;">
+          Jika Anda lupa kata sandi kustom yang pernah Anda buat, Anda dapat meresetnya kembali ke kata sandi bawaan (nomor <b>NISN</b> Anda) dengan memasukkan NISN dan Nama Lengkap:
+        </p>
+        <form id="reset-password-form" onsubmit="handleResetPasswordSubmit(event)">
+          <div class="form-group">
+            <label for="reset-nisn"><i class="fas fa-id-card"></i> Nomor NISN Siswa</label>
+            <input type="text" id="reset-nisn" class="form-control" placeholder="Contoh: 102021287" required inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="reset-nama"><i class="fas fa-user-graduate"></i> Nama Lengkap Siswa</label>
+            <input type="text" id="reset-nama" class="form-control" placeholder="Contoh: ADITYA" required autocomplete="off">
+            <small class="form-hint">Harus sesuai dengan nama yang tercantum di data sekolah SMAN Saku.</small>
+          </div>
+          <div class="modal-footer-stacked">
+            <button type="submit" class="btn btn-warning btn-block">
+              <i class="fas fa-rotate-left"></i> Kembalikan Sandi ke NISN
+            </button>
+            <button type="button" class="btn btn-secondary btn-block" onclick="closeResetPasswordModal()">
+              Batal
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div id="help-modal" class="modal-overlay" onclick="closeHelpModal(event)">
     <div class="modal-box" onclick="event.stopPropagation()">
       <div class="modal-header">
@@ -544,11 +818,13 @@
         <button class="btn-close" onclick="closeHelpModal()">&times;</button>
       </div>
       <div class="modal-body">
-        <p>Aplikasi <b>Saku Siswa</b> dirancang khusus untuk siswa dan orang tua siswa agar dapat memantau perkembangan belajar secara transparan.</p>
+        <p>Aplikasi <b>Saku Siswa</b> dirancang khusus untuk siswa dan orang tua siswa agar dapat memantau perkembangan belajar secara transparan dan aman.</p>
         <ul class="help-list">
-          <li><b>Apa itu NISN?</b> Nomor Induk Siswa Nasional yang terdiri dari 10 digit angka unik. Dapat dilihat pada Rapor, Kartu Pelajar, atau Ijazah SMP.</li>
-          <li><b>Bagaimana jika lupa NISN?</b> Anda juga dapat memasukkan <b>NIS Sekolah</b> (Nomor Induk Siswa) Anda.</li>
-          <li><b>Data Tidak Ditemukan?</b> Pastikan nomor yang dimasukkan sudah benar atau tanyakan ke Wali Kelas/Operator Sekolah.</li>
+          <li><b>Akun Siswa:</b> Masukkan nomor <b>NISN</b> (Nomor Induk Siswa Nasional, 10 digit) yang terdaftar di sekolah.</li>
+          <li><b>Kata Sandi (Password):</b> Kata sandi awal/bawaan adalah <b>nomor NISN</b> Anda sendiri.</li>
+          <li><b>Pertama Kali Masuk:</b> Aplikasi akan menampilkan kotak saran untuk mengganti kata sandi demi keamanan akun Anda.</li>
+          <li><b>Lupa Kata Sandi?</b> Jika Anda lupa sandi yang pernah diubah, gunakan tombol <i>"Lupa Sandi? (Reset ke NISN)"</i> di bawah form login.</li>
+          <li><b>Data Tidak Ditemukan?</b> Pastikan nomor NISN yang dimasukkan sudah benar atau hubungi Wali Kelas/Operator Sekolah.</li>
         </ul>
       </div>
       <div class="modal-footer">
