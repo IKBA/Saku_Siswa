@@ -7,6 +7,7 @@
   /* Safe Area Insets for Mobile */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --admob-banner-height: 0px;
 
   /* Fonts */
   --font-primary: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -617,7 +618,7 @@ body {
   max-width: 1000px;
   margin: 0 auto;
   width: 100%;
-  padding-bottom: 84px; /* for bottom nav */
+  padding-bottom: calc(84px + var(--admob-banner-height, 0px)); /* for bottom nav & ad */
 }
 
 /* Tab Panes */
@@ -1122,7 +1123,7 @@ body {
 /* Mobile Bottom Navigation Bar */
 .mobile-bottom-nav {
   position: fixed;
-  bottom: 0;
+  bottom: var(--admob-banner-height, 0px);
   left: 0;
   right: 0;
   background: #ffffff;

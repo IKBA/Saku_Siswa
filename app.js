@@ -46,6 +46,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   initServiceWorker();
   await restoreSavedSession();
   hideLoading();
+  // Inisialisasi Iklan Banner Google AdMob (Android)
+  setTimeout(() => {
+    initAdMobBanner();
+  }, 1200);
 });
 
 function initServiceWorker() {
@@ -1507,4 +1511,57 @@ function escapeHtml(text) {
       "'": '&#039;'
     }[m];
   });
+}
+
+// ========================================================
+// 6. GOOGLE ADMOB INTEGRATION (BANNER AD)
+// ========================================================
+const ADMOB_CONFIG = {
+  // Unit Iklan Banner Resmi Saku Siswa
+  bannerAdId: "ca-app-pub-8089978015119552/2485328925",
+  isTesting: false
+};
+
+let isAdMobInitialized = false;
+
+async function initAdMobBanner() {
+  try {
+    const AdMob = window.Capacitor?.Plugins?.AdMob;
+    if (!AdMob) {
+      // Sedang berjalan di browser web, plugin native dilewati
+      return;
+    }
+
+    if (!isAdMobInitialized) {
+      await AdMob.initialize({
+        requestTrackingAuthorization: false,
+        testingDevices: [],
+        initializeForTesting: false
+      });
+      isAdMobInitialized = true;
+      console.log("Google AdMob SDK initialized.");
+
+      // Responsif: Sesuaikan posisi navigasi bawah otomatis saat banner tampil
+      try {
+        await AdMob.addListener("bannerAdSizeChanged", (info) => {
+          if (info && info.height) {
+            document.documentElement.style.setProperty("--admob-banner-height", `${info.height}px`);
+          }
+        });
+      } catch (e) {}
+    }
+
+    // Tampilkan Adaptive Banner di posisi bawah layar
+    await AdMob.showBanner({
+      adId: ADMOB_CONFIG.bannerAdId,
+      adSize: "ADAPTIVE_BANNER",
+      position: "BOTTOM_CENTER",
+      margin: 0,
+      isTesting: ADMOB_CONFIG.isTesting,
+      npa: true // Non-personalized ads untuk kepatuhan privasi siswa
+    });
+    console.log("AdMob banner displayed successfully.");
+  } catch (err) {
+    console.warn("AdMob showBanner notice:", err);
+  }
 }
