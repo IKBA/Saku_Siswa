@@ -190,7 +190,7 @@
         </nav>
 
         <div class="sidebar-footer">
-          <p class="app-version">Saku Siswa v1.0.0</p>
+          <p class="app-version" id="sidebar-app-version">Saku Siswa v1.1.5</p>
           <span class="security-tag"><i class="fas fa-lock"></i> Mode Aman Terisolasi</span>
         </div>
       </aside>
@@ -517,6 +517,30 @@
                 </button>
                 <button class="btn btn-outline btn-block" id="btn-reset-default-pwd" onclick="resetCurrentStudentPassword()" style="display:none;">
                   <i class="fas fa-rotate-left"></i> Kembalikan ke Sandi Bawaan (NISN)
+                </button>
+              </div>
+            </div>
+
+            <!-- Informasi Aplikasi & Pembaruan Play Store -->
+            <div class="content-card">
+              <div class="content-card-header">
+                <h3><i class="fas fa-mobile-screen-button"></i> Informasi & Pembaruan Aplikasi</h3>
+              </div>
+              <div class="card-inner-details">
+                <div class="detail-row">
+                  <span class="detail-label">Versi Terpasang</span>
+                  <span class="detail-value" id="prof-app-version">
+                    v1.1.5 <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>
+                  </span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Status Pembaruan</span>
+                  <span class="detail-value text-success" id="prof-app-update-status"><i class="fas fa-circle-check"></i> Menggunakan versi terbaru</span>
+                </div>
+              </div>
+              <div class="profile-actions-box" style="margin-top: 14px;">
+                <button class="btn btn-outline btn-block" id="btn-check-update" onclick="checkAppUpdate(true)">
+                  <i class="fas fa-arrows-rotate"></i> Periksa Pembaruan di Play Store
                 </button>
               </div>
             </div>
@@ -860,6 +884,47 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary btn-block" onclick="closeStudentSelectModal()">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating In-App Update Banner (Flexible Update Ready) -->
+  <div id="flexible-update-banner" class="flexible-update-banner hidden">
+    <div class="update-banner-icon">
+      <i class="fas fa-circle-arrow-down"></i>
+    </div>
+    <div class="update-banner-info">
+      <strong>Pembaruan Siap Dipasang!</strong>
+      <p>Versi baru telah diunduh dari Play Store. Mulai ulang aplikasi untuk menerapkan.</p>
+    </div>
+    <button class="btn btn-sm btn-primary update-banner-btn" onclick="applyDownloadedUpdate()">
+      <i class="fas fa-rotate-right"></i> Pasang
+    </button>
+  </div>
+
+  <!-- Modal Update Tersedia (Play Store) -->
+  <div id="app-update-modal" class="modal-overlay" onclick="closeAppUpdateModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fab fa-google-play" style="color:var(--primary)"></i> Pembaruan Aplikasi Tersedia</h3>
+        <button class="btn-close" onclick="closeAppUpdateModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="text-align:center; padding:15px 0;">
+          <div style="width:64px; height:64px; border-radius:50%; background:#e0f2fe; color:#0284c7; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; font-size:2rem;">
+            <i class="fas fa-cloud-arrow-down"></i>
+          </div>
+          <h4 style="font-size:1.15rem; margin-bottom:8px; color:var(--text-main);">Versi Baru Saku Siswa Tersedia!</h4>
+          <p style="color:var(--text-muted); font-size:0.9rem; line-height:1.5;">
+            Pembaruan terbaru telah tersedia di Google Play Store dengan peningkatan performa, perbaikan dan fitur baru untuk pengalaman belajar yang lebih baik.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex; gap:10px;">
+        <button class="btn btn-secondary" style="flex:1;" onclick="closeAppUpdateModal()">Nanti Saja</button>
+        <button class="btn btn-primary" style="flex:2;" onclick="openPlayStoreForUpdate()">
+          <i class="fab fa-google-play"></i> Perbarui Sekarang
+        </button>
       </div>
     </div>
   </div>

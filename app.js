@@ -77,10 +77,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   initServiceWorker();
   await restoreSavedSession();
   hideLoading();
-  // Inisialisasi Iklan Banner Google AdMob (Android)
+  // Inisialisasi Iklan Banner Google AdMob & Pengecekan Update Play Store
   setTimeout(() => {
     initAdMobBanner();
-  }, 1200);
+    checkAppUpdate(false);
+  }, 1500);
+});
+
+// Pengecekan ulang otomatis saat aplikasi dibuka kembali dari background
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    checkAppUpdate(false);
+  }
 });
 
 function initServiceWorker() {
@@ -1747,4 +1755,185 @@ async function initAdMobBanner() {
   } catch (err) {
     console.warn("AdMob showBanner notice:", err);
   }
+}
+
+// ========================================================
+// 7. GOOGLE PLAY IN-APP UPDATES (GOOGLE PLAY STORE)
+// ========================================================
+const AppUpdateAvailability = {
+  UNKNOWN: 0,
+  UPDATE_NOT_AVAILABLE: 1,
+  UPDATE_AVAILABLE: 2,
+  UPDATE_IN_PROGRESS: 3
+};
+
+const FlexibleUpdateInstallStatus = {
+  UNKNOWN: 0,
+  PENDING: 1,
+  DOWNLOADING: 2,
+  INSTALLING: 3,
+  INSTALLED: 4,
+  FAILED: 5,
+  CANCELED: 6,
+  DOWNLOADED: 11
+};
+
+let isFlexibleUpdateListenerRegistered = false;
+let appUpdateInstance = null;
+
+function getAppUpdatePlugin() {
+  if (appUpdateInstance) return appUpdateInstance;
+  if (window.Capacitor?.Plugins?.AppUpdate) {
+    appUpdateInstance = window.Capacitor.Plugins.AppUpdate;
+    return appUpdateInstance;
+  }
+  return null;
+}
+
+async function checkAppUpdate(isManual = false) {
+  const AppUpdate = getAppUpdatePlugin();
+  const updateStatusEl = document.getElementById("prof-app-update-status");
+  const checkBtn = document.getElementById("btn-check-update");
+
+  if (!AppUpdate) {
+    if (isManual) {
+      showToast("Pemberitahuan in-app update otomatis aktif saat aplikasi dipasang via Play Store.", "info");
+    }
+    return;
+  }
+
+  try {
+    if (checkBtn) {
+      checkBtn.disabled = true;
+      checkBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memeriksa ke Play Store...';
+    }
+
+    if (isManual) {
+      showToast("Menghubungi Google Play Store...", "info");
+    }
+
+    const info = await AppUpdate.getAppUpdateInfo();
+    console.log("[PlayStore In-App Update] Info:", info);
+
+    if (info && info.currentVersionName) {
+      const verEl = document.getElementById("prof-app-version");
+      const sideVerEl = document.getElementById("sidebar-app-version");
+      if (verEl) verEl.innerHTML = `v${info.currentVersionName} <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>`;
+      if (sideVerEl) sideVerEl.textContent = `Saku Siswa v${info.currentVersionName}`;
+    }
+
+    // 1. Cek jika paket flexible update sudah selesai diunduh dan siap diterapkan
+    if (info.installStatus === FlexibleUpdateInstallStatus.DOWNLOADED) {
+      showFlexibleUpdateBanner();
+      if (updateStatusEl) {
+        updateStatusEl.className = "detail-value text-info";
+        updateStatusEl.innerHTML = '<i class="fas fa-circle-arrow-down"></i> Siap dipasang';
+      }
+      return;
+    }
+
+    // 2. Cek ketersediaan pembaruan dari Play Store
+    if (info.updateAvailability === AppUpdateAvailability.UPDATE_AVAILABLE) {
+      if (updateStatusEl) {
+        updateStatusEl.className = "detail-value text-warning";
+        updateStatusEl.innerHTML = '<i class="fas fa-triangle-exclamation"></i> Pembaruan tersedia di Play Store';
+      }
+
+      // Prioritas 1: Immediate Update (Layar Penuh Pembaruan Play Store)
+      if (info.immediateUpdateAllowed) {
+        console.log("[PlayStore In-App Update] Memulai Immediate Update...");
+        await AppUpdate.performImmediateUpdate();
+      }
+      // Prioritas 2: Flexible Update (Download di Latar Belakang)
+      else if (info.flexibleUpdateAllowed) {
+        console.log("[PlayStore In-App Update] Memulai Flexible Update...");
+        setupFlexibleUpdateListener(AppUpdate);
+        await AppUpdate.startFlexibleUpdate();
+        showToast("Pembaruan aplikasi sedang diunduh di latar belakang...", "info");
+      }
+      // Prioritas 3: Tampilkan Modal Dialog Konfirmasi Buka Play Store
+      else {
+        showAppUpdateModal();
+      }
+    } else {
+      if (updateStatusEl) {
+        updateStatusEl.className = "detail-value text-success";
+        updateStatusEl.innerHTML = '<i class="fas fa-circle-check"></i> Menggunakan versi terbaru';
+      }
+      if (isManual) {
+        showToast("Aplikasi Anda sudah menggunakan versi terbaru.", "success");
+      }
+    }
+  } catch (err) {
+    console.warn("[PlayStore In-App Update] checkAppUpdate failed:", err);
+    if (isManual) {
+      showToast("Gagal memeriksa pembaruan. Pastikan akun Play Store aktif dan koneksi stabil.", "warning");
+    }
+  } finally {
+    if (checkBtn) {
+      checkBtn.disabled = false;
+      checkBtn.innerHTML = '<i class="fas fa-arrows-rotate"></i> Periksa Pembaruan di Play Store';
+    }
+  }
+}
+
+function setupFlexibleUpdateListener(AppUpdate) {
+  if (isFlexibleUpdateListenerRegistered) return;
+  try {
+    AppUpdate.addListener("onFlexibleUpdateStateChange", (state) => {
+      console.log("[PlayStore In-App Update] Status unduhan berubah:", state);
+      if (state.installStatus === FlexibleUpdateInstallStatus.DOWNLOADED) {
+        showFlexibleUpdateBanner();
+        showToast("Pembaruan telah siap! Ketuk Mulai Ulang untuk memasang.", "success");
+      }
+    });
+    isFlexibleUpdateListenerRegistered = true;
+  } catch (e) {
+    console.warn("[PlayStore In-App Update] Listener register error:", e);
+  }
+}
+
+function showFlexibleUpdateBanner() {
+  const banner = document.getElementById("flexible-update-banner");
+  if (banner) {
+    banner.classList.remove("hidden");
+  }
+}
+
+async function applyDownloadedUpdate() {
+  const AppUpdate = getAppUpdatePlugin();
+  if (!AppUpdate) return;
+  try {
+    showToast("Memasang pembaruan dan memuat ulang aplikasi...", "info");
+    await AppUpdate.completeFlexibleUpdate();
+  } catch (err) {
+    console.error("completeFlexibleUpdate error:", err);
+    showToast("Gagal memasang pembaruan: " + (err.message || err), "error");
+  }
+}
+
+function showAppUpdateModal() {
+  const modal = document.getElementById("app-update-modal");
+  if (modal) modal.classList.add("active");
+}
+
+function closeAppUpdateModal(e) {
+  if (e && e.target !== e.currentTarget && !e.target.classList.contains("btn-close")) return;
+  const modal = document.getElementById("app-update-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+async function openPlayStoreForUpdate() {
+  const AppUpdate = getAppUpdatePlugin();
+  if (AppUpdate) {
+    try {
+      await AppUpdate.openAppStore();
+      closeAppUpdateModal();
+      return;
+    } catch (e) {
+      console.warn("openAppStore error, fallback to direct url:", e);
+    }
+  }
+  window.open("https://play.google.com/store/apps/details?id=id.smansaku.siswa", "_system");
+  closeAppUpdateModal();
 }
