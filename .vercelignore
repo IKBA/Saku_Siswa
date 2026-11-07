@@ -1,0 +1,10 @@
+android/
+supabase/
+server.js
+build-apk.js
+build-bundle.js
+data-cache.json
+*.apk
+*.aab
+*.keystore
+*.jks

@@ -96,10 +96,15 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`====================================================`);
-  console.log(` SAKU SISWA (Portal Siswa & Orang Tua) Running`);
-  console.log(` Akses Lokal : http://localhost:${PORT}`);
-  console.log(` Keamanan    : 100% Read-Only Mode (Terproteksi dari Guru)`);
-  console.log(`====================================================`);
-});
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`====================================================`);
+    console.log(` SAKU SISWA (Portal Siswa & Orang Tua) Running`);
+    console.log(` Akses Lokal : http://localhost:${PORT}`);
+    console.log(` Keamanan    : 100% Read-Only Mode (Terproteksi dari Guru)`);
+    console.log(`====================================================`);
+  });
+}
+
+module.exports = server;
+
