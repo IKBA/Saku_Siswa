@@ -1,4 +1,5 @@
 {
   "buildCommand": "node build-www.js",
-  "outputDirectory": "www"
+  "outputDirectory": "www",
+  "cleanUrls": true
 }

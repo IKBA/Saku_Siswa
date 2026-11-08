@@ -4,7 +4,7 @@
   "description": "Portal Digital Presensi, Nilai & Jadwal Siswa/Orang Tua",
   "main": "index.html",
   "scripts": {
-    "dev": "node server.js",
+    "dev": "node local-server.js",
     "build": "node build-www.js",
     "build:www": "node build-www.js",
     "sync:android": "node build-www.js && npx cap sync android",

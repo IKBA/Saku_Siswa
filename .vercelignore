@@ -1,6 +1,6 @@
 android/
 supabase/
-server.js
+local-server.js
 build-apk.js
 build-bundle.js
 data-cache.json
