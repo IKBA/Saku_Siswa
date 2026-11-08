@@ -1534,6 +1534,52 @@ function renderBkPelanggaranList(catatanList, absensiBolosList = []) {
   container.innerHTML = html;
 }
 
+// [SEC-BK] Helper: Menghasilkan ringkasan garis besar layanan konseling yang santun & aman bagi siswa/orang tua
+// Mencegah kebocoran catatan rahasia dan menjaga Asas Kerahasiaan Bimbingan & Konseling
+function getGarisBesarLayanan(l) {
+  if (!l) return { fokus: "Pendampingan Siswa", ringkasan: "Sesi bimbingan perkembangan siswa bersama Guru BK." };
+
+  const bidang = (l.bidang || "Pribadi").trim();
+  const rawText = ((l.bidang || "") + " " + (l.gejala || "") + " " + (l.jenisLayanan || "")).toLowerCase();
+
+  let fokus = "";
+  let ringkasan = "";
+
+  if (rawText.includes("rambut") || rawText.includes("tata tertib") || rawText.includes("seragam") || rawText.includes("disiplin")) {
+    fokus = "Pembinaan Sikap Kedisiplinan & Tata Tertib";
+    ringkasan = "Sesi bimbingan pemahaman tata tertib sekolah, kerapian diri, dan penguatan kedisiplinan belajar.";
+  } else if (rawText.includes("terlambat") || rawText.includes("kehadiran") || rawText.includes("bolos") || rawText.includes("absen")) {
+    fokus = "Pendampingan Kedisiplinan Kehadiran";
+    ringkasan = "Sesi pendampingan pemantauan ketertiban kehadiran dan ketepatan waktu mengikuti kegiatan belajar di sekolah.";
+  } else if (rawText.includes("belajar") || rawText.includes("nilai") || rawText.includes("tugas") || rawText.includes("akademik") || rawText.includes("remedial")) {
+    fokus = "Bimbingan Motivasi & Capaian Belajar";
+    ringkasan = "Konsultasi bimbingan pola belajar efektif, pengerjaan tugas, serta motivasi peningkatan prestasi akademik.";
+  } else if (rawText.includes("karir") || rawText.includes("kuliah") || rawText.includes("jurusan") || rawText.includes("studi") || rawText.includes("cita")) {
+    fokus = "Bimbingan Perencanaan Karir & Studi Lanjut";
+    ringkasan = "Eksplorasi minat, bakat, serta pengarahan rencana kelanjutan pendidikan dan karir masa depan.";
+  } else if (rawText.includes("sosial") || rawText.includes("teman") || rawText.includes("interaksi") || rawText.includes("pergaulan") || rawText.includes("adaptasi")) {
+    fokus = "Bimbingan Adaptasi Sosial & Komunikasi Positif";
+    ringkasan = "Pendampingan penyesuaian lingkungan sosial sekolah dan interaksi harmonis bersama teman sebaya.";
+  } else {
+    // Default sesuai 4 bidang bimbingan BK (Permendikbud No. 111 Tahun 2014)
+    if (bidang.toLowerCase().includes("belajar")) {
+      fokus = "Bimbingan Perkembangan Belajar";
+      ringkasan = "Pendampingan pola belajar, motivasi akademik, dan kelancaran kegiatan belajar di sekolah.";
+    } else if (bidang.toLowerCase().includes("karir")) {
+      fokus = "Bimbingan Orientasi Karir & Minat";
+      ringkasan = "Bimbingan pengenalan potensi diri, peminatan studi, dan persiapan masa depan siswa.";
+    } else if (bidang.toLowerCase().includes("sosial")) {
+      fokus = "Bimbingan Sosial & Lingkungan";
+      ringkasan = "Pendampingan pembentukan sikap sosial yang adaptif dan komunikasi positif di lingkungan sekolah.";
+    } else {
+      fokus = "Pembinaan Karakter & Sikap Pribadi";
+      ringkasan = "Sesi konsultasi bimbingan pengembangan karakter diri dan sikap positif peserta didik di sekolah.";
+    }
+  }
+
+  return { fokus, ringkasan };
+}
+
 function renderBkLayananList(list) {
   const container = document.getElementById("bk-layanan-list");
   if (!container) return;
@@ -1550,26 +1596,50 @@ function renderBkLayananList(list) {
   }
 
   container.innerHTML = list.map(l => {
-    const statusClass = (l.status === "Selesai") ? "bk-badge-selesai" : "bk-badge-proses";
+    const isSelesai = (l.status === "Selesai");
+    const statusClass = isSelesai ? "bk-badge-selesai" : "bk-badge-proses";
+    const statusLabel = isSelesai ? "Selesai" : escapeHtml(l.status || "Dalam Proses");
+    const { fokus, ringkasan } = getGarisBesarLayanan(l);
+
+    const statusPendampingan = isSelesai
+      ? "Sesi bimbingan telah terlaksana dengan baik dan terdokumentasi dalam rekam pembinaan sekolah."
+      : "Dalam proses pendampingan dan pemantauan perkembangan berkala oleh Guru BK.";
+
     return `
       <div class="bk-item-card layanan">
         <div class="bk-item-header">
           <div>
-            <div class="bk-item-title">${escapeHtml(l.jenisLayanan || 'Konseling')} (${escapeHtml(l.bidang || 'Pribadi')})</div>
-            <small style="color:var(--text-muted); font-size:0.75rem;"><i class="fas fa-user-tag"></i> Sumber: ${escapeHtml(l.sumber || 'Guru BK')}</small>
+            <div class="bk-item-title">${escapeHtml(l.jenisLayanan || 'Konseling Individu')}</div>
+            <div style="display:flex; align-items:center; gap:8px; margin-top:4px; flex-wrap:wrap;">
+              <span class="bk-sub-badge"><i class="fas fa-tag"></i> Bidang ${escapeHtml(l.bidang || 'Pribadi')}</span>
+              <small style="color:var(--text-muted); font-size:0.75rem;"><i class="fas fa-user-tie"></i> Sumber: ${escapeHtml(l.sumber || 'Guru BK')}</small>
+            </div>
           </div>
-          <span class="bk-item-badge ${statusClass}">${escapeHtml(l.status || 'Dalam Proses')}</span>
+          <span class="bk-item-badge ${statusClass}">${statusLabel}</span>
         </div>
         <div class="bk-item-body">
-          <p style="margin-bottom:6px;"><strong>Permasalahan / Gejala:</strong> ${escapeHtml(l.gejala || '-')}</p>
-          <p style="margin-bottom:6px;"><strong>Uraian Pembahasan:</strong> ${escapeHtml(l.uraian || '-')}</p>
-          <p style="margin-bottom:0;"><strong>Tindak Lanjut:</strong> ${escapeHtml(l.tindakLanjut || '-')}</p>
+          <div class="bk-garis-besar-row">
+            <span class="bk-gb-label"><i class="fas fa-bullseye text-primary"></i> Fokus Bimbingan:</span>
+            <span class="bk-gb-val" style="font-weight:600; color:var(--text-main);">${escapeHtml(fokus)}</span>
+          </div>
+          <div class="bk-garis-besar-row" style="margin-top:6px;">
+            <span class="bk-gb-label"><i class="fas fa-comment-dots text-primary"></i> Garis Besar Sesi:</span>
+            <span class="bk-gb-val">${escapeHtml(ringkasan)}</span>
+          </div>
+          <div class="bk-garis-besar-row" style="margin-top:6px;">
+            <span class="bk-gb-label"><i class="fas fa-clipboard-check text-success"></i> Status Pendampingan:</span>
+            <span class="bk-gb-val">${escapeHtml(statusPendampingan)}</span>
+          </div>
+          <div class="bk-privacy-notice-box">
+            <i class="fas fa-user-shield"></i>
+            <span>Detail percakapan dan dinamika konseling dilindungi <strong>Asas Kerahasiaan BK</strong>. Untuk konsultasi lebih lanjut, orang tua/wali dapat menghubungi Guru BK sekolah.</span>
+          </div>
         </div>
         <div class="bk-item-footer">
           <div class="bk-item-meta">
             <span><i class="fas fa-calendar-day text-success"></i> ${formatDateIndo(l.tanggal)}</span>
             <span><i class="fas fa-clock text-success"></i> ${escapeHtml(l.waktu || '-')}</span>
-            <span><i class="fas fa-triangle-exclamation"></i> Urgensi: ${escapeHtml(l.urgensi || 'Biasa')}</span>
+            <span><i class="fas fa-file-shield text-primary"></i> Garis Besar Layanan</span>
           </div>
         </div>
       </div>

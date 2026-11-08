@@ -145,7 +145,12 @@ serve(async (req: Request) => {
         .filter((l: any) =>
           l.siswaId === studentId ||
           (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
-        );
+        )
+        .map((l: any) => {
+          // [SEC-FIX] Asas Kerahasiaan BK: Jangan kirim uraian sesi rahasia & catatan internal konselor ke portal siswa/orang tua
+          const { uraian, catatan, ...safeData } = l;
+          return safeData;
+        });
 
       const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
         .filter((c: any) =>
@@ -355,7 +360,12 @@ serve(async (req: Request) => {
       const studentAgendaBK = (Array.isArray(d.agendaBK) ? d.agendaBK : [])
         .filter((a: any) => a.siswaId === targetId || (a.siswaNama && a.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
       const studentLayananBK = (Array.isArray(d.layananBK) ? d.layananBK : [])
-        .filter((l: any) => l.siswaId === targetId || (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
+        .filter((l: any) => l.siswaId === targetId || (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()))
+        .map((l: any) => {
+          // [SEC-FIX] Asas Kerahasiaan BK: Jangan kirim uraian sesi rahasia & catatan internal konselor ke portal siswa/orang tua
+          const { uraian, catatan, ...safeData } = l;
+          return safeData;
+        });
       const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
         .filter((c: any) => c.siswaId === targetId || (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
 
