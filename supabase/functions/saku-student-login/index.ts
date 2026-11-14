@@ -123,8 +123,15 @@ serve(async (req: Request) => {
       const kelasId = matchedStudent.kelasId;
 
       // Filter data spesifik siswa
-      const studentKelas = (Array.isArray(d.kelas) ? d.kelas : [])
+      const rawKelas = (Array.isArray(d.kelas) ? d.kelas : [])
         .find((k: any) => k.id === kelasId) || { id: kelasId, nama: "Kelas", tingkat: "-" };
+
+      const fullWaliNama = rawKelas.waliKelas || rawKelas.waliKelasNama || (rawKelas.waliKelasEmail && !rawKelas.waliKelasEmail.includes("@") ? rawKelas.waliKelasEmail : "Wali Kelas");
+      const studentKelas = {
+        ...rawKelas,
+        waliKelas: fullWaliNama,
+        waliKelasNama: fullWaliNama,
+      };
 
       const studentNilai = (Array.isArray(d.nilai) ? d.nilai : [])
         .filter((n: any) => n.siswaId === studentId);
@@ -158,11 +165,32 @@ serve(async (req: Request) => {
           (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
         );
 
+      // Normalisasi nama sekolah menjadi SMAN 1 Konawe Utara (jika masih SMA Negeri 1 Lasolo dsb.)
+      let officialSekolah = d.guruProfile?.sekolah || d.sekolah || "SMAN 1 Konawe Utara";
+      if (/lasolo|sma\s+negeri\s+1\s+konawe\s+utara/i.test(officialSekolah)) {
+        officialSekolah = "SMAN 1 Konawe Utara";
+      }
+
+      // Perbarui row database jika masih tersimpan nama lama agar tersinkronisasi permanen
+      if ((d.guruProfile?.sekolah && /lasolo/i.test(d.guruProfile.sekolah)) || (d.sekolah && /lasolo/i.test(d.sekolah))) {
+        try {
+          if (d.guruProfile) d.guruProfile.sekolah = "SMAN 1 Konawe Utara";
+          d.sekolah = "SMAN 1 Konawe Utara";
+          await supabase
+            .from("saku_guru_databases")
+            .update({ data: d, updated_at: new Date().toISOString() })
+            .eq("email", "admin@smansaku.id");
+        } catch (updateErr) {
+          console.warn("Auto-update database sekolah error:", updateErr);
+        }
+      }
+
       // Kembalikan HANYA data siswa ini (bukan seluruh sekolah)
       const responseData = {
-        sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara",
+        sekolah: officialSekolah,
         guruProfile: {
-          sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara",
+          ...(d.guruProfile || {}),
+          sekolah: officialSekolah,
         },
         kelas: [studentKelas],
         siswa: [matchedStudent],
@@ -351,8 +379,15 @@ serve(async (req: Request) => {
 
       const targetId = matchedStudent.id;
       const kelasId = matchedStudent.kelasId;
-      const studentKelas = (Array.isArray(d.kelas) ? d.kelas : [])
+      const rawKelas = (Array.isArray(d.kelas) ? d.kelas : [])
         .find((k: any) => k.id === kelasId) || { id: kelasId, nama: "Kelas", tingkat: "-" };
+
+      const fullWaliNama = rawKelas.waliKelas || rawKelas.waliKelasNama || (rawKelas.waliKelasEmail && !rawKelas.waliKelasEmail.includes("@") ? rawKelas.waliKelasEmail : "Wali Kelas");
+      const studentKelas = {
+        ...rawKelas,
+        waliKelas: fullWaliNama,
+        waliKelasNama: fullWaliNama,
+      };
 
       const studentNilai = (Array.isArray(d.nilai) ? d.nilai : []).filter((n: any) => n.siswaId === targetId);
       const studentAbsensi = (Array.isArray(d.absensi) ? d.absensi : []).filter((a: any) => a.siswaId === targetId);
@@ -369,9 +404,32 @@ serve(async (req: Request) => {
       const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
         .filter((c: any) => c.siswaId === targetId || (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
 
+      // Normalisasi nama sekolah menjadi SMAN 1 Konawe Utara (jika masih SMA Negeri 1 Lasolo dsb.)
+      let officialSekolah = d.guruProfile?.sekolah || d.sekolah || "SMAN 1 Konawe Utara";
+      if (/lasolo|sma\s+negeri\s+1\s+konawe\s+utara/i.test(officialSekolah)) {
+        officialSekolah = "SMAN 1 Konawe Utara";
+      }
+
+      // Perbarui row database jika masih tersimpan nama lama agar tersinkronisasi permanen
+      if ((d.guruProfile?.sekolah && /lasolo/i.test(d.guruProfile.sekolah)) || (d.sekolah && /lasolo/i.test(d.sekolah))) {
+        try {
+          if (d.guruProfile) d.guruProfile.sekolah = "SMAN 1 Konawe Utara";
+          d.sekolah = "SMAN 1 Konawe Utara";
+          await supabase
+            .from("saku_guru_databases")
+            .update({ data: d, updated_at: new Date().toISOString() })
+            .eq("email", "admin@smansaku.id");
+        } catch (updateErr) {
+          console.warn("Auto-update database sekolah error:", updateErr);
+        }
+      }
+
       const responseData = {
-        sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara",
-        guruProfile: { sekolah: d.guruProfile?.sekolah || "SMA Negeri 1 Konawe Utara" },
+        sekolah: officialSekolah,
+        guruProfile: {
+          ...(d.guruProfile || {}),
+          sekolah: officialSekolah,
+        },
         kelas: [studentKelas],
         siswa: [matchedStudent],
         nilai: studentNilai,

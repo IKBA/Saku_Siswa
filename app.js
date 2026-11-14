@@ -56,7 +56,7 @@ let appState = {
   activeStudent: null,
   activeClass: null,
   schoolData: {
-    sekolah: "SMA Negeri 1 Konawe Utara",
+    sekolah: "SMAN 1 Konawe Utara",
     kelas: [],
     siswa: [],
     absensi: [],
@@ -65,10 +65,63 @@ let appState = {
     agendaBK: [],
     layananBK: [],
     catatanWali: [],
-    guruProfile: {}
+    guruProfile: {
+      sekolah: "SMAN 1 Konawe Utara"
+    }
   },
   isDemo: false
 };
+
+/**
+ * Normalisasi data nama sekolah:
+ * Memastikan nama sekolah selalu "SMAN 1 Konawe Utara" sesuai pembaruan nama resmi sekolah.
+ */
+function getNormalizedSchoolName(name) {
+  if (!name || /lasolo|sma\s+negeri\s+1\s+konawe\s+utara/i.test(name)) {
+    return "SMAN 1 Konawe Utara";
+  }
+  return name;
+}
+
+/**
+ * Mengambil nama lengkap wali kelas (bukan username atau email).
+ */
+function getHomeroomTeacherName(k) {
+  if (!k) return "Wali Kelas";
+  // Prioritaskan waliKelas (nama lengkap dari database guru)
+  if (k.waliKelas && !k.waliKelas.includes("@")) return k.waliKelas;
+  if (k.waliKelasNama && !k.waliKelasNama.includes("@")) return k.waliKelasNama;
+  if (k.namaWali && !k.namaWali.includes("@")) return k.namaWali;
+  if (k.waliKelas) return k.waliKelas;
+  if (k.waliKelasNama) return k.waliKelasNama;
+  return "Wali Kelas";
+}
+
+/**
+ * Normalisasi objek schoolData dari Cloud / IndexedDB:
+ * - Menetapkan nama sekolah resmi "SMAN 1 Konawe Utara"
+ * - Mengisi nama lengkap wali kelas di seluruh array kelas
+ */
+function normalizeSchoolData(data) {
+  if (!data || typeof data !== "object") return data;
+
+  data.sekolah = getNormalizedSchoolName(data.sekolah);
+  if (data.guruProfile) {
+    data.guruProfile.sekolah = getNormalizedSchoolName(data.guruProfile.sekolah);
+  }
+
+  if (Array.isArray(data.kelas)) {
+    data.kelas.forEach(k => {
+      if (k) {
+        const fullWali = getHomeroomTeacherName(k);
+        k.waliKelas = fullWali;
+        k.waliKelasNama = fullWali;
+      }
+    });
+  }
+
+  return data;
+}
 
 // ========================================================
 // 2. INITIALIZATION
@@ -271,8 +324,8 @@ async function fetchCloudSchoolData(forceCloud = false) {
     try {
       const idbData = await getLocalDbData();
       if (idbData && Array.isArray(idbData.siswa) && idbData.siswa.length > 0) {
-        appState.schoolData = idbData;
-        return idbData;
+        appState.schoolData = normalizeSchoolData(idbData);
+        return appState.schoolData;
       }
     } catch(e) {
       console.warn("IndexedDB read error:", e);
@@ -293,9 +346,9 @@ async function fetchCloudSchoolData(forceCloud = false) {
       });
       const result = await res.json();
       if (result && result.success && result.schoolData) {
-        appState.schoolData = result.schoolData;
-        await saveLocalDbData(result.schoolData);
-        return result.schoolData;
+        appState.schoolData = normalizeSchoolData(result.schoolData);
+        await saveLocalDbData(appState.schoolData);
+        return appState.schoolData;
       }
     } catch(e) {
       console.warn("fetchCloudSchoolData edge sync error:", e);
@@ -451,8 +504,9 @@ async function handleStudentLogin(e) {
     }
 
     // [SEC-FIX] Login Berhasil: Client hanya menerima data milik siswa ini
-    await saveLocalDbData(result.schoolData);
-    loginStudent(result.student, result.schoolData);
+    const cleanSchoolData = normalizeSchoolData(result.schoolData);
+    await saveLocalDbData(cleanSchoolData);
+    loginStudent(result.student, cleanSchoolData);
 
     if (result.hasDefaultPassword) {
       setTimeout(() => {
@@ -467,9 +521,10 @@ async function handleStudentLogin(e) {
 }
 
 function loginStudent(student, schoolData) {
-  appState.schoolData = schoolData;
+  appState.schoolData = normalizeSchoolData(schoolData);
   appState.activeStudent = student;
-  appState.activeClass = (schoolData.kelas || []).find(k => k.id === student.kelasId) || { id: student.kelasId, nama: "Kelas", tingkat: "-" };
+  const allClasses = appState.schoolData.kelas || [];
+  appState.activeClass = allClasses.find(k => k.id === student.kelasId) || { id: student.kelasId, nama: "Kelas", tingkat: "-" };
   appState.isDemo = false;
 
   // [SEC-FIX] Simpan sesi dengan timestamp expiry (7 hari)
@@ -894,12 +949,12 @@ async function syncDataLive(isManual = false) {
     if (isManual) hideLoading();
 
     if (result && result.success && result.schoolData) {
-      appState.schoolData = result.schoolData;
-      const updatedStudent = (result.schoolData.siswa || []).find(st => st.id === s.id) || result.student || s;
+      appState.schoolData = normalizeSchoolData(result.schoolData);
+      const updatedStudent = (appState.schoolData.siswa || []).find(st => st.id === s.id) || result.student || s;
       appState.activeStudent = updatedStudent;
-      appState.activeClass = (result.schoolData.kelas || [])[0] || appState.activeClass;
+      appState.activeClass = (appState.schoolData.kelas || [])[0] || appState.activeClass;
 
-      await saveLocalDbData(result.schoolData);
+      await saveLocalDbData(appState.schoolData);
       renderAllViews();
       if (isManual) showToast("Data berhasil diperbarui dari Cloud SMAN Saku!", "success");
     } else if (isManual) {
@@ -925,7 +980,7 @@ function enterMainView() {
 function renderAllViews() {
   const s = appState.activeStudent;
   const k = appState.activeClass || { nama: "-" };
-  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Konawe Utara";
+  const sch = getNormalizedSchoolName(appState.schoolData.sekolah);
 
   // 1. Top Navbar & Sidebar
   document.getElementById("nav-student-name").textContent = s.nama || "Siswa";
@@ -945,7 +1000,7 @@ function renderAllViews() {
   document.getElementById("card-nisn").textContent = s.nisn || "-";
   document.getElementById("card-nis").textContent = s.nis || "-";
   document.getElementById("card-class").textContent = k.nama || "-";
-  document.getElementById("card-wali-name").textContent = k.waliKelasNama || k.waliKelasEmail || "Wali Kelas";
+  document.getElementById("card-wali-name").textContent = getHomeroomTeacherName(k);
 
   // Generate QR Code untuk NISN Siswa
   const qrContainer = document.getElementById("student-qrcode");
@@ -1304,7 +1359,7 @@ function renderProfileTab() {
   const s = appState.activeStudent;
   if (!s) return;
   const k = appState.activeClass || { nama: "-" };
-  const sch = appState.schoolData.sekolah || "SMA Negeri 1 Konawe Utara";
+  const sch = getNormalizedSchoolName(appState.schoolData.sekolah);
 
   document.getElementById("prof-nama").textContent = s.nama || "-";
   document.getElementById("prof-nisn").textContent = s.nisn || "-";
@@ -1334,7 +1389,7 @@ function renderProfileTab() {
     }
   }
 
-  document.getElementById("prof-wali").textContent = k.waliKelasNama || k.waliKelasEmail || "Wali Kelas";
+  document.getElementById("prof-wali").textContent = getHomeroomTeacherName(k);
   document.getElementById("prof-hportu").textContent = s.noHpOrtu || "-";
   document.getElementById("prof-sekolah").textContent = sch;
 }
@@ -1651,7 +1706,9 @@ function renderBkLayananList(list) {
 function contactSchoolWhatsApp() {
   const s = appState.activeStudent;
   const k = appState.activeClass || {};
-  const msg = encodeURIComponent(`Halo Bapak/Ibu Wali Kelas, saya ingin berkonsultasi mengenai perkembangan akademik anak saya:\nNama: ${s.nama}\nNISN: ${s.nisn}\nKelas: ${k.nama || '-'}`);
+  const waliNama = getHomeroomTeacherName(k);
+  const sapaan = waliNama && waliNama !== "Wali Kelas" ? `Halo Bapak/Ibu ${waliNama}` : `Halo Bapak/Ibu Wali Kelas`;
+  const msg = encodeURIComponent(`${sapaan}, saya ingin berkonsultasi mengenai perkembangan akademik anak saya:\nNama: ${s.nama || '-'}\nNISN: ${s.nisn || '-'}\nKelas: ${k.nama || '-'}\nSekolah: SMAN 1 Konawe Utara`);
   
   // Buka WhatsApp
   window.open(`https://wa.me/?text=${msg}`, '_blank');
