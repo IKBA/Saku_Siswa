@@ -84,16 +84,34 @@ function getNormalizedSchoolName(name) {
 }
 
 /**
+ * Mengambil nama tampilan guru yang aman (bukan email).
+ */
+function getTeacherDisplayName(guruNama, mapel) {
+  if (guruNama && typeof guruNama === "string") {
+    const trimmed = guruNama.trim();
+    if (!trimmed.includes("@") && trimmed !== "") {
+      return trimmed;
+    }
+  }
+  return mapel ? `Guru ${mapel}` : "Guru Pengampu";
+}
+
+/**
  * Mengambil nama lengkap wali kelas (bukan username atau email).
  */
 function getHomeroomTeacherName(k) {
   if (!k) return "Wali Kelas";
   // Prioritaskan waliKelas (nama lengkap dari database guru)
-  if (k.waliKelas && !k.waliKelas.includes("@")) return k.waliKelas;
-  if (k.waliKelasNama && !k.waliKelasNama.includes("@")) return k.waliKelasNama;
-  if (k.namaWali && !k.namaWali.includes("@")) return k.namaWali;
-  if (k.waliKelas) return k.waliKelas;
-  if (k.waliKelasNama) return k.waliKelasNama;
+  if (k.waliKelas && typeof k.waliKelas === "string" && !k.waliKelas.includes("@") && k.waliKelas.trim() !== "") {
+    return k.waliKelas.trim();
+  }
+  if (k.waliKelasNama && typeof k.waliKelasNama === "string" && !k.waliKelasNama.includes("@") && k.waliKelasNama.trim() !== "") {
+    return k.waliKelasNama.trim();
+  }
+  if (k.namaWali && typeof k.namaWali === "string" && !k.namaWali.includes("@") && k.namaWali.trim() !== "") {
+    return k.namaWali.trim();
+  }
+  // Cegah fallback format email ke UI
   return "Wali Kelas";
 }
 
@@ -101,21 +119,69 @@ function getHomeroomTeacherName(k) {
  * Normalisasi objek schoolData dari Cloud / IndexedDB:
  * - Menetapkan nama sekolah resmi "SMAN 1 Konawe Utara"
  * - Mengisi nama lengkap wali kelas di seluruh array kelas
+ * - Membersihkan segala data sensitif seperti email wali kelas & email guru mata pelajaran
  */
 function normalizeSchoolData(data) {
   if (!data || typeof data !== "object") return data;
 
   data.sekolah = getNormalizedSchoolName(data.sekolah);
   if (data.guruProfile) {
-    data.guruProfile.sekolah = getNormalizedSchoolName(data.guruProfile.sekolah);
+    // [SEC-FIX] Hanya simpan info sekolah publik, jangan simpan profil email admin/guru
+    data.guruProfile = {
+      sekolah: getNormalizedSchoolName(data.guruProfile.sekolah)
+    };
   }
 
   if (Array.isArray(data.kelas)) {
     data.kelas.forEach(k => {
       if (k) {
+        // [SEC-FIX] Bersihkan properti email wali kelas dari memori/penyimpanan siswa
+        delete k.waliKelasEmail;
+        delete k.email;
+        delete k.waliEmail;
+
         const fullWali = getHomeroomTeacherName(k);
         k.waliKelas = fullWali;
         k.waliKelasNama = fullWali;
+      }
+    });
+  }
+
+  if (Array.isArray(data.jadwal)) {
+    data.jadwal.forEach(j => {
+      if (j) {
+        // [SEC-FIX] Bersihkan properti email guru mata pelajaran
+        delete j.guruEmail;
+        delete j.email;
+        j.guruNama = getTeacherDisplayName(j.guruNama, j.mapel);
+      }
+    });
+  }
+
+  if (Array.isArray(data.absensi)) {
+    data.absensi.forEach(a => {
+      if (a) {
+        delete a.guruEmail;
+        delete a.email;
+        delete a.recordedByEmail;
+      }
+    });
+  }
+
+  if (Array.isArray(data.nilai)) {
+    data.nilai.forEach(n => {
+      if (n) {
+        delete n.guruEmail;
+        delete n.email;
+      }
+    });
+  }
+
+  if (Array.isArray(data.catatanWali)) {
+    data.catatanWali.forEach(c => {
+      if (c) {
+        delete c.guruEmail;
+        delete c.email;
       }
     });
   }
@@ -1095,7 +1161,7 @@ function renderTodaySchedule() {
       </div>
       <div>
         <div class="schedule-subject">${j.mapel || 'Pelajaran'}</div>
-        <div class="schedule-teacher">${j.guruNama || 'Guru Pengampu'}</div>
+        <div class="schedule-teacher">${getTeacherDisplayName(j.guruNama, j.mapel)}</div>
       </div>
       <div>
         <span class="status-badge status-Hadir">Aktif</span>
@@ -1340,7 +1406,7 @@ function renderScheduleTab() {
               <div class="schedule-row" style="padding: 8px 10px;">
                 <div>
                   <div style="font-weight: 600; font-size: 0.88rem;">${j.mapel || 'Pelajaran'}</div>
-                  <div style="font-size: 0.75rem; color: #64748b;">${j.guruNama || 'Guru Pengampu'}</div>
+                  <div style="font-size: 0.75rem; color: #64748b;">${getTeacherDisplayName(j.guruNama, j.mapel)}</div>
                 </div>
                 <div style="font-weight: 700; font-size: 0.78rem; color: var(--primary);">
                   Jam ${j.jamKe || '1'}
@@ -1667,7 +1733,7 @@ function renderBkLayananList(list) {
             <div class="bk-item-title">${escapeHtml(l.jenisLayanan || 'Konseling Individu')}</div>
             <div style="display:flex; align-items:center; gap:8px; margin-top:4px; flex-wrap:wrap;">
               <span class="bk-sub-badge"><i class="fas fa-tag"></i> Bidang ${escapeHtml(l.bidang || 'Pribadi')}</span>
-              <small style="color:var(--text-muted); font-size:0.75rem;"><i class="fas fa-user-tie"></i> Sumber: ${escapeHtml(l.sumber || 'Guru BK')}</small>
+              <small style="color:var(--text-muted); font-size:0.75rem;"><i class="fas fa-user-tie"></i> Sumber: ${escapeHtml((l.sumber && !l.sumber.includes("@")) ? l.sumber : 'Guru BK')}</small>
             </div>
           </div>
           <span class="bk-item-badge ${statusClass}">${statusLabel}</span>

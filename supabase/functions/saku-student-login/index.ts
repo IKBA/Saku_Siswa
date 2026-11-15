@@ -21,6 +21,118 @@ async function sha256(text: string): Promise<string> {
     .join("");
 }
 
+// Helper: Memastikan nama pendidik yang ditampilkan ke siswa adalah nama resmi, bukan alamat email
+function getSafeTeacherName(name: any, fallback: string = "Guru Pengampu"): string {
+  if (!name || typeof name !== "string") return fallback;
+  const trimmed = name.trim();
+  if (trimmed.includes("@") || trimmed === "") return fallback;
+  return trimmed;
+}
+
+// Helper: Membangun schoolData yang disanitasi dari segala bentuk email guru/wali kelas/admin
+function buildSafeSchoolData(
+  d: any,
+  matchedStudent: any,
+  officialSekolah: string,
+  updatedAt: string
+) {
+  const studentId = matchedStudent.id;
+  const kelasId = matchedStudent.kelasId;
+
+  const rawKelas = (Array.isArray(d.kelas) ? d.kelas : [])
+    .find((k: any) => k.id === kelasId) || { id: kelasId, nama: "Kelas", tingkat: "-" };
+
+  // Prioritaskan nama lengkap wali kelas, buang format email jika ada
+  const cleanWaliNama = getSafeTeacherName(rawKelas.waliKelas, "") ||
+                        getSafeTeacherName(rawKelas.waliKelasNama, "") ||
+                        getSafeTeacherName(rawKelas.namaWali, "") ||
+                        "Wali Kelas";
+
+  // [SEC-FIX] Hapus dan buang seluruh properti email wali kelas agar tidak bocor ke siswa via Network DevTools
+  const { waliKelasEmail, waliEmail, email, ...safeKelas } = rawKelas;
+  const studentKelas = {
+    ...safeKelas,
+    waliKelas: cleanWaliNama,
+    waliKelasNama: cleanWaliNama,
+  };
+
+  const studentNilai = (Array.isArray(d.nilai) ? d.nilai : [])
+    .filter((n: any) => n.siswaId === studentId)
+    .map((n: any) => {
+      const { guruEmail, email, ...safeNilai } = n;
+      return {
+        ...safeNilai,
+        guruNama: getSafeTeacherName(safeNilai.guruNama, safeNilai.mapel ? `Guru ${safeNilai.mapel}` : "Guru Pengampu"),
+      };
+    });
+
+  const studentAbsensi = (Array.isArray(d.absensi) ? d.absensi : [])
+    .filter((a: any) => a.siswaId === studentId)
+    .map((a: any) => {
+      const { guruEmail, email, recordedByEmail, ...safeAbsensi } = a;
+      return safeAbsensi;
+    });
+
+  const studentJadwal = (Array.isArray(d.jadwal) ? d.jadwal : [])
+    .filter((j: any) => j.kelasId === kelasId)
+    .map((j: any) => {
+      // [SEC-FIX] Hapus email guru mata pelajaran agar tidak terpapar di network devtools siswa
+      const { guruEmail, email, ...safeJadwal } = j;
+      return {
+        ...safeJadwal,
+        guruNama: getSafeTeacherName(safeJadwal.guruNama, safeJadwal.mapel ? `Guru ${safeJadwal.mapel}` : "Guru Pengampu"),
+      };
+    });
+
+  const studentAgendaBK = (Array.isArray(d.agendaBK) ? d.agendaBK : [])
+    .filter((a: any) =>
+      a.siswaId === studentId ||
+      (a.siswaNama && a.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
+    )
+    .map((a: any) => {
+      const { guruEmail, email, ...safeAgenda } = a;
+      return safeAgenda;
+    });
+
+  const studentLayananBK = (Array.isArray(d.layananBK) ? d.layananBK : [])
+    .filter((l: any) =>
+      l.siswaId === studentId ||
+      (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
+    )
+    .map((l: any) => {
+      // [SEC-FIX] Asas Kerahasiaan BK: Jangan kirim uraian sesi rahasia & catatan internal konselor ke portal siswa/orang tua
+      const { uraian, catatan, guruEmail, email, ...safeData } = l;
+      return safeData;
+    });
+
+  const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
+    .filter((c: any) =>
+      c.siswaId === studentId ||
+      (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
+    )
+    .map((c: any) => {
+      const { guruEmail, email, ...safeCatatan } = c;
+      return safeCatatan;
+    });
+
+  return {
+    sekolah: officialSekolah,
+    // [SEC-FIX] Hindari menyebarkan d.guruProfile agar data profil admin/guru (email, NIP) tidak terekspos
+    guruProfile: {
+      sekolah: officialSekolah,
+    },
+    kelas: [studentKelas],
+    siswa: [matchedStudent],
+    nilai: studentNilai,
+    absensi: studentAbsensi,
+    jadwal: studentJadwal,
+    agendaBK: studentAgendaBK,
+    layananBK: studentLayananBK,
+    catatanWali: studentCatatanWali,
+    updated_at: updatedAt,
+  };
+}
+
 serve(async (req: Request) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -119,52 +231,6 @@ serve(async (req: Request) => {
       }
 
       // 4. Bangun respons — HANYA data milik siswa ini
-      const studentId = matchedStudent.id;
-      const kelasId = matchedStudent.kelasId;
-
-      // Filter data spesifik siswa
-      const rawKelas = (Array.isArray(d.kelas) ? d.kelas : [])
-        .find((k: any) => k.id === kelasId) || { id: kelasId, nama: "Kelas", tingkat: "-" };
-
-      const fullWaliNama = rawKelas.waliKelas || rawKelas.waliKelasNama || (rawKelas.waliKelasEmail && !rawKelas.waliKelasEmail.includes("@") ? rawKelas.waliKelasEmail : "Wali Kelas");
-      const studentKelas = {
-        ...rawKelas,
-        waliKelas: fullWaliNama,
-        waliKelasNama: fullWaliNama,
-      };
-
-      const studentNilai = (Array.isArray(d.nilai) ? d.nilai : [])
-        .filter((n: any) => n.siswaId === studentId);
-
-      const studentAbsensi = (Array.isArray(d.absensi) ? d.absensi : [])
-        .filter((a: any) => a.siswaId === studentId);
-
-      const studentJadwal = (Array.isArray(d.jadwal) ? d.jadwal : [])
-        .filter((j: any) => j.kelasId === kelasId);
-
-      const studentAgendaBK = (Array.isArray(d.agendaBK) ? d.agendaBK : [])
-        .filter((a: any) =>
-          a.siswaId === studentId ||
-          (a.siswaNama && a.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
-        );
-
-      const studentLayananBK = (Array.isArray(d.layananBK) ? d.layananBK : [])
-        .filter((l: any) =>
-          l.siswaId === studentId ||
-          (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
-        )
-        .map((l: any) => {
-          // [SEC-FIX] Asas Kerahasiaan BK: Jangan kirim uraian sesi rahasia & catatan internal konselor ke portal siswa/orang tua
-          const { uraian, catatan, ...safeData } = l;
-          return safeData;
-        });
-
-      const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
-        .filter((c: any) =>
-          c.siswaId === studentId ||
-          (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase())
-        );
-
       // Normalisasi nama sekolah menjadi SMAN 1 Konawe Utara (jika masih SMA Negeri 1 Lasolo dsb.)
       let officialSekolah = d.guruProfile?.sekolah || d.sekolah || "SMAN 1 Konawe Utara";
       if (/lasolo|sma\s+negeri\s+1\s+konawe\s+utara/i.test(officialSekolah)) {
@@ -185,23 +251,13 @@ serve(async (req: Request) => {
         }
       }
 
-      // Kembalikan HANYA data siswa ini (bukan seluruh sekolah)
-      const responseData = {
-        sekolah: officialSekolah,
-        guruProfile: {
-          ...(d.guruProfile || {}),
-          sekolah: officialSekolah,
-        },
-        kelas: [studentKelas],
-        siswa: [matchedStudent],
-        nilai: studentNilai,
-        absensi: studentAbsensi,
-        jadwal: studentJadwal,
-        agendaBK: studentAgendaBK,
-        layananBK: studentLayananBK,
-        catatanWali: studentCatatanWali,
-        updated_at: rows.updated_at || new Date().toISOString(),
-      };
+      // Kembalikan HANYA data siswa ini (bukan seluruh sekolah) & disanitasi dari email guru
+      const responseData = buildSafeSchoolData(
+        d,
+        matchedStudent,
+        officialSekolah,
+        rows.updated_at || new Date().toISOString()
+      );
 
       return new Response(
         JSON.stringify({
@@ -377,33 +433,6 @@ serve(async (req: Request) => {
         );
       }
 
-      const targetId = matchedStudent.id;
-      const kelasId = matchedStudent.kelasId;
-      const rawKelas = (Array.isArray(d.kelas) ? d.kelas : [])
-        .find((k: any) => k.id === kelasId) || { id: kelasId, nama: "Kelas", tingkat: "-" };
-
-      const fullWaliNama = rawKelas.waliKelas || rawKelas.waliKelasNama || (rawKelas.waliKelasEmail && !rawKelas.waliKelasEmail.includes("@") ? rawKelas.waliKelasEmail : "Wali Kelas");
-      const studentKelas = {
-        ...rawKelas,
-        waliKelas: fullWaliNama,
-        waliKelasNama: fullWaliNama,
-      };
-
-      const studentNilai = (Array.isArray(d.nilai) ? d.nilai : []).filter((n: any) => n.siswaId === targetId);
-      const studentAbsensi = (Array.isArray(d.absensi) ? d.absensi : []).filter((a: any) => a.siswaId === targetId);
-      const studentJadwal = (Array.isArray(d.jadwal) ? d.jadwal : []).filter((j: any) => j.kelasId === kelasId);
-      const studentAgendaBK = (Array.isArray(d.agendaBK) ? d.agendaBK : [])
-        .filter((a: any) => a.siswaId === targetId || (a.siswaNama && a.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
-      const studentLayananBK = (Array.isArray(d.layananBK) ? d.layananBK : [])
-        .filter((l: any) => l.siswaId === targetId || (l.siswaNama && l.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()))
-        .map((l: any) => {
-          // [SEC-FIX] Asas Kerahasiaan BK: Jangan kirim uraian sesi rahasia & catatan internal konselor ke portal siswa/orang tua
-          const { uraian, catatan, ...safeData } = l;
-          return safeData;
-        });
-      const studentCatatanWali = (Array.isArray(d.catatanWali) ? d.catatanWali : [])
-        .filter((c: any) => c.siswaId === targetId || (c.siswaNama && c.siswaNama.toLowerCase() === (matchedStudent.nama || "").toLowerCase()));
-
       // Normalisasi nama sekolah menjadi SMAN 1 Konawe Utara (jika masih SMA Negeri 1 Lasolo dsb.)
       let officialSekolah = d.guruProfile?.sekolah || d.sekolah || "SMAN 1 Konawe Utara";
       if (/lasolo|sma\s+negeri\s+1\s+konawe\s+utara/i.test(officialSekolah)) {
@@ -424,22 +453,13 @@ serve(async (req: Request) => {
         }
       }
 
-      const responseData = {
-        sekolah: officialSekolah,
-        guruProfile: {
-          ...(d.guruProfile || {}),
-          sekolah: officialSekolah,
-        },
-        kelas: [studentKelas],
-        siswa: [matchedStudent],
-        nilai: studentNilai,
-        absensi: studentAbsensi,
-        jadwal: studentJadwal,
-        agendaBK: studentAgendaBK,
-        layananBK: studentLayananBK,
-        catatanWali: studentCatatanWali,
-        updated_at: rows.updated_at || new Date().toISOString(),
-      };
+      // Kembalikan HANYA data siswa ini & disanitasi dari email guru
+      const responseData = buildSafeSchoolData(
+        d,
+        matchedStudent,
+        officialSekolah,
+        rows.updated_at || new Date().toISOString()
+      );
 
       return new Response(
         JSON.stringify({
