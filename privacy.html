@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Kebijakan Privasi - Saku Siswa (SMAN 1 Konawe Utara)</title>
+  <meta name="description" content="Kebijakan Privasi resmi aplikasi Saku Siswa - Portal Informasi Akademik & Presensi Siswa SMAN 1 Konawe Utara.">
+  <meta name="theme-color" content="#0284c7">
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #0284c7;
+      --primary-dark: #075985;
+      --primary-light: #e0f2fe;
+      --accent: #059669;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --border: #e2e8f0;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text-main);
+      line-height: 1.7;
+      padding-top: var(--safe-top);
+      padding-bottom: calc(32px + var(--safe-bottom));
+    }
+
+    .topbar {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+      color: #ffffff;
+      padding: 28px 20px 36px;
+      text-align: center;
+    }
+
+    .topbar-inner {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    .back-row {
+      display: flex;
+      justify-content: flex-start;
+      margin-bottom: 16px;
+    }
+
+    .btn-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      transition: background 0.2s ease;
+    }
+
+    .btn-back:hover {
+      background: rgba(255, 255, 255, 0.26);
+    }
+
+    .badge-app {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+      font-size: clamp(1.6rem, 3.5vw, 2.2rem);
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 0.95rem;
+      color: #e0f2fe;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: -20px auto 0;
+      padding: 0 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: clamp(20px, 4vw, 36px);
+      box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 26px;
+      font-size: 0.86rem;
+    }
+
+    .meta-item strong {
+      display: block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .meta-item span {
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    section + section {
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    h2 {
+      font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+      font-size: 1.18rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+      margin-bottom: 10px;
+    }
+
+    h3 {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin: 14px 0 6px;
+    }
+
+    p {
+      color: #334155;
+      font-size: 0.94rem;
+      margin-bottom: 10px;
+    }
+
+    ul {
+      padding-left: 20px;
+      margin: 8px 0 12px;
+      color: #334155;
+      font-size: 0.94rem;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    .highlight-box {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin: 12px 0;
+      font-size: 0.9rem;
+      color: #166534;
+    }
+
+    .contact-box {
+      background: var(--primary-light);
+      border: 1px solid #bae6fd;
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-top: 12px;
+    }
+
+    .contact-box a {
+      color: var(--primary-dark);
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    a {
+      color: var(--primary);
+    }
+
+    code {
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.85em;
+      color: #0f172a;
+    }
+
+    footer {
+      text-align: center;
+      margin-top: 24px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      padding: 0 16px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="back-row">
+        <a href="index.html" class="btn-back" onclick="if (window.history.length > 1 && document.referrer && document.referrer.indexOf(location.host) !== -1) { event.preventDefault(); history.back(); }">
+          &#8592; Kembali ke Aplikasi
+        </a>
+      </div>
+      <div class="badge-app">Dokumen Resmi Kebijakan Privasi</div>
+      <h1>Kebijakan Privasi Saku Siswa</h1>
+      <p class="subtitle">Portal Informasi Akademik, Presensi &amp; Rapor Siswa SMAN 1 Konawe Utara</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="card">
+      <div class="meta-grid">
+        <div class="meta-item">
+          <strong>Nama Aplikasi</strong>
+          <span>Saku Siswa</span>
+        </div>
+        <div class="meta-item">
+          <strong>ID Paket Android</strong>
+          <span><code>id.smansaku.siswa</code></span>
+        </div>
+        <div class="meta-item">
+          <strong>Pengelola Sekolah</strong>
+          <span>SMAN 1 Konawe Utara</span>
+        </div>
+        <div class="meta-item">
+          <strong>Pembaruan Terakhir</strong>
+          <span>4 Desember 2026</span>
+        </div>
+      </div>
+
+      <section>
+        <h2>1. Pendahuluan</h2>
+        <p>
+          Kebijakan Privasi ini menjelaskan bagaimana aplikasi <strong>Saku Siswa</strong> (<code>id.smansaku.siswa</code>)
+          mengakses, menggunakan, menyimpan, dan melindungi informasi pengguna. Aplikasi ini disediakan sebagai portal
+          mandiri bagi siswa dan orang tua/wali siswa <strong>SMAN 1 Konawe Utara</strong> untuk memantau kehadiran,
+          nilai akademik, jadwal pelajaran, serta informasi layanan sekolah secara aman.
+        </p>
+        <div class="highlight-box">
+          <strong>Prinsip Mode Read-Only:</strong> Aplikasi Saku Siswa dirancang khusus dengan akses baca saja (<em>read-only</em>)
+          terhadap data akademik sekolah. Siswa maupun orang tua tidak dapat mengubah atau menghapus catatan nilai dan absensi resmi sekolah melalui aplikasi.
+        </div>
+      </section>
+
+      <section>
+        <h2>2. Data yang Diakses dan Diproses</h2>
+
+        <h3>a. Data Identitas dan Akademik Siswa (dari Database Resmi Sekolah)</h3>
+        <p>
+          Setelah siswa berhasil masuk menggunakan Nomor Induk Siswa Nasional (NISN) atau NIS yang terdaftar di sekolah,
+          aplikasi menampilkan data milik siswa tersebut secara terisolasi dari server sekolah, meliputi:
+        </p>
+        <ul>
+          <li>Identitas siswa: Nama lengkap, NISN, NIS, kelas, dan jenis kelamin.</li>
+          <li>Kontak yang tercatat pada administrasi sekolah: Nomor HP siswa dan nomor kontak orang tua/wali (jika tersedia di database sekolah).</li>
+          <li>Data akademik: Rekap presensi/kehadiran, daftar nilai mata pelajaran, jadwal pelajaran, catatan wali kelas, serta ringkasan garis besar layanan Bimbingan &amp; Konseling (BK).</li>
+          <li><strong>Asas Kerahasiaan BK:</strong> Uraian percakapan dan catatan internal rahasia konselor BK disaring di sisi server dan tidak dikirimkan ke aplikasi.</li>
+        </ul>
+
+        <h3>b. Kredensial Akun</h3>
+        <p>
+          Untuk autentikasi dan fitur ubah/reset kata sandi, pengguna memasukkan NISN/NIS dan kata sandi. Kata sandi kustom
+          yang dibuat pengguna diamankan menggunakan fungsi hash kriptografi <strong>SHA-256</strong> sebelum disimpan di
+          server backend sehingga kata sandi asli tidak disimpan dalam bentuk teks biasa.
+        </p>
+
+        <h3>c. Penyimpanan Lokal pada Perangkat</h3>
+        <p>
+          Aplikasi menyimpan status sesi login dan salinan cache data akademik milik siswa yang sedang aktif di penyimpanan lokal
+          perangkat (<code>localStorage</code> dan <code>IndexedDB</code> dengan verifikasi checksum integritas) untuk mempercepat
+          pemuatan data dan mendukung tampilan saat koneksi internet tidak stabil.
+        </p>
+
+        <h3>d. Layanan Pihak Ketiga, Iklan &amp; Pembaruan Aplikasi</h3>
+        <p>Aplikasi Android Saku Siswa mengintegrasikan SDK resmi berikut:</p>
+        <ul>
+          <li>
+            <strong>Google AdMob:</strong> Digunakan untuk menayangkan iklan banner. Aplikasi secara eksplisit mengaktifkan mode
+            <strong>iklan non-personalisasi</strong> (<em>non-personalized ads</em>) demi menjaga privasi pelajar.
+          </li>
+          <li>
+            <strong>Google Play Services &amp; Izin <code>AD_ID</code>:</strong> Aplikasi mendeklarasikan izin <code>INTERNET</code>,
+            <code>ACCESS_NETWORK_STATE</code>, dan <code>com.google.android.gms.permission.AD_ID</code> (ID Iklan Google Play)
+            yang diperlukan oleh Google Mobile Ads SDK dan Google Play Services untuk penayangan iklan non-personalisasi,
+            analitik dasar penayangan iklan, serta pencegahan penyalahgunaan/penipuan.
+          </li>
+          <li>
+            <strong>Google Play In-App Updates:</strong> Digunakan untuk memeriksa ketersediaan versi terbaru aplikasi resmi melalui Google Play Store.
+          </li>
+        </ul>
+        <p>
+          Pemrosesan data oleh layanan Google tunduk pada
+          <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Kebijakan Privasi Google</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Data yang Tidak Kami Kumpulkan</h2>
+        <p>Aplikasi Saku Siswa <strong>tidak</strong> meminta izin maupun mengumpulkan data berikut dari perangkat pengguna:</p>
+        <ul>
+          <li>Lokasi presisi maupun perkiraan (GPS).</li>
+          <li>Kamera, foto/galeri pribadi, atau rekaman mikrofon.</li>
+          <li>Daftar kontak telepon atau riwayat panggilan/SMS.</li>
+          <li>Berkas pribadi atau data dari aplikasi lain di perangkat Anda.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. Tujuan Penggunaan dan Pembagian Data</h2>
+        <ul>
+          <li>Menyajikan laporan perkembangan belajar, presensi, jadwal, dan kartu pelajar digital kepada siswa dan orang tua/wali yang sah.</li>
+          <li>Melindungi akun siswa melalui mekanisme autentikasi kata sandi terenkripsi hash dan pembatasan akses per siswa.</li>
+          <li>Menjaga ketersediaan dan keamanan layanan aplikasi (termasuk pemeriksaan pembaruan aplikasi dan penayangan banner iklan non-personalisasi).</li>
+          <li>Kami <strong>tidak menjual, menyewakan, atau memperdagangkan</strong> data pribadi siswa kepada pihak mana pun.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. Keamanan Transmisi Data</h2>
+        <p>
+          Seluruh komunikasi data antara aplikasi dan server backend (Supabase Edge Function) berlangsung melalui koneksi terenkripsi
+          <strong>HTTPS/TLS</strong>. Server memfilter respons agar hanya data milik siswa yang terautentikasi yang dikirimkan ke perangkat,
+          serta menyaring alamat email tenaga pendidik agar tidak terekspos.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. Retensi dan Penghapusan Data</h2>
+        <ul>
+          <li>
+            <strong>Data Lokal Perangkat:</strong> Data sesi login pada perangkat dihapus seketika saat pengguna menekan tombol
+            <em>Keluar dari Akun Siswa (Logout)</em>, atau dapat dihapus seluruhnya melalui pengaturan penyimpanan aplikasi di Android
+            maupun dengan mencopot pemasangan aplikasi (<em>uninstall</em>).
+          </li>
+          <li>
+            <strong>Kredensial Kata Sandi Kustom:</strong> Pengguna dapat mengembalikan kata sandi ke bawaan sekolah kapan saja
+            melalui menu Profil atau fitur <em>Lupa Sandi</em>, yang akan menghapus hash kata sandi kustom dari tabel kredensial server.
+          </li>
+          <li>
+            <strong>Data Akademik Sekolah:</strong> Data induk akademik siswa dikelola dan disimpan oleh administrator resmi
+            <strong>SMAN 1 Konawe Utara</strong> selama siswa terdaftar atau sesuai kebijakan arsip sekolah. Permintaan koreksi atau
+            penghapusan data dapat diajukan melalui kontak pengembang atau pihak tata usaha sekolah.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. Privasi Pelajar dan Anak</h2>
+        <p>
+          Layanan Saku Siswa diperuntukkan bagi siswa sekolah menengah serta orang tua/wali mereka menggunakan akun NISN resmi
+          yang dikelola oleh pihak sekolah. Kami tidak mengaktifkan iklan berbasis pelacakan perilaku personal (<em>personalized ads</em>)
+          dan tidak menyediakan fitur pendaftaran publik terbuka ataupun obrolan antar-pengguna.
+        </p>
+      </section>
+
+      <section>
+        <h2>8. Perubahan Kebijakan Privasi</h2>
+        <p>
+          Kebijakan Privasi ini dapat diperbarui sewaktu-waktu apabila terdapat penambahan fitur atau penyesuaian kebijakan layanan.
+          Setiap perubahan akan ditampilkan pada halaman ini beserta pembaruan tanggal berlaku di bagian atas dokumen.
+        </p>
+      </section>
+
+      <section>
+        <h2>9. Hubungi Kami</h2>
+        <p>
+          Jika siswa, orang tua/wali, atau pihak terkait memiliki pertanyaan, permintaan koreksi/penghapusan data, maupun masukan
+          mengenai Kebijakan Privasi ini, silakan hubungi pengelola aplikasi melalui:
+        </p>
+        <div class="contact-box">
+          <p style="margin-bottom: 4px;"><strong>Pengelola / Pengembang Aplikasi Saku Siswa</strong></p>
+          <p style="margin-bottom: 4px;">Instansi: SMAN 1 Konawe Utara</p>
+          <p style="margin-bottom: 0;">Email Dukungan Privasi: <a href="mailto:raon199532@gmail.com">raon199532@gmail.com</a></p>
+        </div>
+      </section>
+    </article>
+  </main>
+
+  <footer>
+    &copy; 2026 Saku Siswa &mdash; SMAN 1 Konawe Utara. Seluruh hak cipta dilindungi.
+  </footer>
+</body>
+</html>

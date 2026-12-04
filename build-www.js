@@ -13,6 +13,7 @@ fs.mkdirSync(wwwDir, { recursive: true });
 // Files to copy
 const filesToCopy = [
   'index.html',
+  'privacy.html',
   'style.css',
   'app.js',
   'manifest.json',

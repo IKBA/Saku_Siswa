@@ -73,13 +73,26 @@ const server = http.createServer((req, res) => {
     let targetStats = stats;
 
     if (err || !stats.isFile()) {
-      targetPath = path.join(ROOT, 'index.html');
-      try {
-        targetStats = fs.statSync(targetPath);
-      } catch (e) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
-        res.end('404 Not Found');
-        return;
+      const htmlFallback = fullPath + '.html';
+      const relFallback = path.relative(ROOT, htmlFallback);
+      if (
+        !path.extname(fullPath) &&
+        htmlFallback.startsWith(ROOT) &&
+        !isBlocked(relFallback) &&
+        fs.existsSync(htmlFallback) &&
+        fs.statSync(htmlFallback).isFile()
+      ) {
+        targetPath = htmlFallback;
+        targetStats = fs.statSync(htmlFallback);
+      } else {
+        targetPath = path.join(ROOT, 'index.html');
+        try {
+          targetStats = fs.statSync(targetPath);
+        } catch (e) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+          res.end('404 Not Found');
+          return;
+        }
       }
     }
 
