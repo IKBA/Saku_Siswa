@@ -255,7 +255,7 @@
         </div>
         <div class="meta-item">
           <strong>Pembaruan Terakhir</strong>
-          <span>4 Desember 2026</span>
+          <span>22 Desember 2026</span>
         </div>
       </div>
 
@@ -268,8 +268,9 @@
           nilai akademik, jadwal pelajaran, serta informasi layanan sekolah secara aman.
         </p>
         <div class="highlight-box">
-          <strong>Prinsip Mode Read-Only:</strong> Aplikasi Saku Siswa dirancang khusus dengan akses baca saja (<em>read-only</em>)
-          terhadap data akademik sekolah. Siswa maupun orang tua tidak dapat mengubah atau menghapus catatan nilai dan absensi resmi sekolah melalui aplikasi.
+          <strong>Prinsip Mode Read-Only Akademik:</strong> Aplikasi Saku Siswa dirancang khusus dengan akses baca saja (<em>read-only</em>)
+          terhadap data nilai dan presensi mata pelajaran di sekolah. Siswa maupun orang tua tidak dapat mengubah catatan nilai atau absensi kelas.
+          Untuk keperluan presensi ibadah mushola (Sholat Dzuhur &amp; Ashar), siswa dapat memindai barcode resmi di mushola untuk dicatat ke Spreadsheet absensi sholat sekolah.
         </div>
       </section>
 
@@ -323,6 +324,20 @@
           Pemrosesan data oleh layanan Google tunduk pada
           <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Kebijakan Privasi Google</a>.
         </p>
+        <h3>e. Izin Kamera (Pemindai Barcode Absen Sholat)</h3>
+        <p>
+          Aplikasi meminta izin akses <strong>Kamera</strong> (<code>android.permission.CAMERA</code>) semata-mata untuk
+          memindai barcode/QR Code absensi Sholat Dzuhur dan Ashar yang terpasang di pintu mushola sekolah. Pemindaian
+          berjalan langsung di perangkat (<em>real-time</em>); aplikasi <strong>tidak</strong> mengambil foto, merekam video,
+          maupun mengunggah gambar kamera ke server mana pun.
+        </p>
+
+        <h3>f. Data Absensi Sholat Mushola</h3>
+        <p>
+          Saat siswa berhasil memindai barcode mushola, aplikasi mengirimkan catatan kehadiran sholat (NISN, NIS, nama, kelas,
+          jenis sholat Dzuhur/Ashar, tanggal, dan waktu scan) ke layanan <strong>Google Spreadsheet</strong> resmi milik sekolah
+          untuk keperluan rekap pembinaan ibadah.
+        </p>
       </section>
 
       <section>
@@ -330,7 +345,7 @@
         <p>Aplikasi Saku Siswa <strong>tidak</strong> meminta izin maupun mengumpulkan data berikut dari perangkat pengguna:</p>
         <ul>
           <li>Lokasi presisi maupun perkiraan (GPS).</li>
-          <li>Kamera, foto/galeri pribadi, atau rekaman mikrofon.</li>
+          <li>Foto/galeri pribadi, tangkapan gambar kamera, atau rekaman mikrofon/suara.</li>
           <li>Daftar kontak telepon atau riwayat panggilan/SMS.</li>
           <li>Berkas pribadi atau data dari aplikasi lain di perangkat Anda.</li>
         </ul>

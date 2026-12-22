@@ -115,6 +115,15 @@ function buildSafeSchoolData(
       return safeCatatan;
     });
 
+  const safeSholatConfig = d.sholatConfig && typeof d.sholatConfig === "object"
+    ? {
+        webhookUrl: typeof d.sholatConfig.webhookUrl === "string" ? d.sholatConfig.webhookUrl.trim() : "",
+        enforceTimeWindow: typeof d.sholatConfig.enforceTimeWindow === "boolean" ? d.sholatConfig.enforceTimeWindow : undefined,
+        dzuhurWindow: d.sholatConfig.dzuhurWindow || undefined,
+        asharWindow: d.sholatConfig.asharWindow || undefined,
+      }
+    : null;
+
   return {
     sekolah: officialSekolah,
     // [SEC-FIX] Hindari menyebarkan d.guruProfile agar data profil admin/guru (email, NIP) tidak terekspos
@@ -129,6 +138,7 @@ function buildSafeSchoolData(
     agendaBK: studentAgendaBK,
     layananBK: studentLayananBK,
     catatanWali: studentCatatanWali,
+    sholatConfig: safeSholatConfig,
     updated_at: updatedAt,
   };
 }
@@ -300,8 +310,10 @@ serve(async (req: Request) => {
         .single();
 
       const allSiswa2: any[] = masterRows?.data?.siswa || [];
+      const cleanKeyLower = realNisn.toLowerCase();
       const student2 = allSiswa2.find((s: any) =>
-        String(s.nisn || "").trim() === realNisn
+        (s.nisn && String(s.nisn).trim().toLowerCase() === cleanKeyLower) ||
+        (s.nis && String(s.nis).trim().toLowerCase() === cleanKeyLower)
       );
 
       if (!student2) {
@@ -311,10 +323,11 @@ serve(async (req: Request) => {
         );
       }
 
+      const credKey2 = String(student2.nisn || student2.nis || "").trim();
       const { data: credRow2 } = await supabase
         .from("saku_student_credentials")
         .select("password_hash")
-        .eq("nisn", realNisn)
+        .eq("nisn", credKey2)
         .maybeSingle();
 
       let oldValid = false;
@@ -322,7 +335,7 @@ serve(async (req: Request) => {
         const oldHash = await sha256(cleanOld);
         oldValid = oldHash === credRow2.password_hash;
       } else {
-        oldValid = cleanOld === realNisn ||
+        oldValid = (student2.nisn && cleanOld === String(student2.nisn).trim()) ||
           (student2.nis && cleanOld === String(student2.nis).trim());
       }
 
@@ -338,7 +351,7 @@ serve(async (req: Request) => {
       await supabase
         .from("saku_student_credentials")
         .upsert(
-          { nisn: realNisn, password_hash: newHash },
+          { nisn: credKey2, password_hash: newHash },
           { onConflict: "nisn" }
         );
 
@@ -366,27 +379,30 @@ serve(async (req: Request) => {
         .single();
 
       const allSiswa3: any[] = masterRows?.data?.siswa || [];
-      // Pencocokan nama LENGKAP secara persis
+      const cleanResetId = String(nisn).trim().toLowerCase();
+      // Pencocokan nama LENGKAP secara persis (mendukung NISN atau NIS)
       const found = allSiswa3.find((s: any) =>
-        String(s.nisn || "").trim() === String(nisn).trim() &&
+        ((s.nisn && String(s.nisn).trim().toLowerCase() === cleanResetId) ||
+         (s.nis && String(s.nis).trim().toLowerCase() === cleanResetId)) &&
         (s.nama || "").toLowerCase().trim() === String(namaLengkap).toLowerCase().trim()
       );
 
       if (!found) {
         return new Response(
-          JSON.stringify({ error: "Kombinasi NISN dan Nama Siswa tidak cocok di database sekolah." }),
+          JSON.stringify({ error: "Kombinasi NISN/NIS dan Nama Siswa tidak cocok di database sekolah." }),
           { status: 404, headers: CORS_HEADERS }
         );
       }
 
-      // Hapus credential custom (kembali ke default NISN)
+      const credKey3 = String(found.nisn || found.nis || "").trim();
+      // Hapus credential custom (kembali ke default NISN/NIS)
       await supabase
         .from("saku_student_credentials")
         .delete()
-        .eq("nisn", String(found.nisn).trim());
+        .eq("nisn", credKey3);
 
       return new Response(
-        JSON.stringify({ success: true, message: `Kata sandi akun ${found.nama} berhasil di-reset ke nomor NISN (${found.nisn}).` }),
+        JSON.stringify({ success: true, message: `Kata sandi akun ${found.nama} berhasil di-reset ke nomor bawaan (${credKey3}).` }),
         { status: 200, headers: CORS_HEADERS }
       );
     }
@@ -453,6 +469,15 @@ serve(async (req: Request) => {
         }
       }
 
+      const credKeySync = String(matchedStudent.nisn || matchedStudent.nis || "").trim();
+      const { data: credRowSync } = credKeySync
+        ? await supabase
+            .from("saku_student_credentials")
+            .select("password_hash")
+            .eq("nisn", credKeySync)
+            .maybeSingle()
+        : { data: null };
+
       // Kembalikan HANYA data siswa ini & disanitasi dari email guru
       const responseData = buildSafeSchoolData(
         d,
@@ -466,6 +491,7 @@ serve(async (req: Request) => {
           success: true,
           student: matchedStudent,
           schoolData: responseData,
+          hasDefaultPassword: !credRowSync?.password_hash,
         }),
         { status: 200, headers: CORS_HEADERS }
       );

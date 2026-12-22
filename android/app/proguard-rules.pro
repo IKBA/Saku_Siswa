@@ -1,21 +1,51 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ==============================================================================
+# ProGuard / R8 Rules for Saku Siswa (Capacitor Android)
+# ==============================================================================
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep line numbers & source file attributes for crash stack trace de-obfuscation in Play Console
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep all runtime annotations & Javascript Interfaces for WebView
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class id.smansaku.siswa.MainActivity$AndroidNativeBridge { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# ------------------------------------------------------------------------------
+# Capacitor Core & Bridge Activity
+# ------------------------------------------------------------------------------
+-keep public class com.getcapacitor.** { *; }
+-keep public class * extends com.getcapacitor.Plugin { *; }
+-keep public class * extends com.getcapacitor.BridgeActivity { *; }
+-keep class com.getcapacitor.community.** { *; }
+
+# ------------------------------------------------------------------------------
+# Google Play Services & AdMob
+# ------------------------------------------------------------------------------
+-keep public class com.google.android.gms.ads.** {
+    public *;
+}
+-keep public class com.google.ads.** {
+    public *;
+}
+-keep class com.google.android.gms.common.** { *; }
+-dontwarn com.google.android.gms.**
+
+# ------------------------------------------------------------------------------
+# Capawesome App Update Plugin & Google Play Core
+# ------------------------------------------------------------------------------
+-keep class io.capawesome.capacitorjs.plugins.appupdate.** { *; }
+-keep class com.google.android.play.core.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-dontwarn com.google.android.play.core.**
+
+# ------------------------------------------------------------------------------
+# Supabase / OkHttp / Coroutines / General
+# ------------------------------------------------------------------------------
+-dontwarn okio.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn javax.annotation.**
+-dontwarn androidx.**

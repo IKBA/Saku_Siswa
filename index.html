@@ -16,8 +16,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
-  <!-- QR Code library for Digital Student ID -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- QR Code & Barcode Scanner libraries (Bundled lokal untuk dukungan offline) -->
+  <script src="assets/js/qrcode.min.js"></script>
+  <script src="assets/js/html5-qrcode.min.js"></script>
 
   <link rel="stylesheet" href="style.css">
 </head>
@@ -179,6 +180,9 @@
           <button class="nav-item" onclick="switchTab('presensi')">
             <i class="fas fa-calendar-check"></i> <span>Presensi & Absensi</span>
           </button>
+          <button class="nav-item" onclick="switchTab('sholat')">
+            <i class="fas fa-mosque"></i> <span>Absen Sholat</span>
+          </button>
           <button class="nav-item" onclick="switchTab('nilai')">
             <i class="fas fa-chart-simple"></i> <span>Nilai & Rapor</span>
           </button>
@@ -194,7 +198,7 @@
         </nav>
 
         <div class="sidebar-footer">
-          <p class="app-version" id="sidebar-app-version">Saku Siswa v1.1.9</p>
+          <p class="app-version" id="sidebar-app-version">Saku Siswa v1.2.0</p>
           <span class="security-tag"><i class="fas fa-lock"></i> Mode Aman Terisolasi</span>
         </div>
       </aside>
@@ -234,6 +238,38 @@
             <div class="card-footer-row">
               <span>Wali Kelas: <b id="card-wali-name">-</b></span>
               <span id="last-sync-time"><i class="fas fa-cloud-arrow-down"></i> Baru saja</span>
+            </div>
+          </div>
+
+          <!-- Quick Action: Absen Sholat Mushola -->
+          <div class="sholat-quick-card" id="beranda-sholat-card">
+            <div class="sholat-quick-top">
+              <div class="sholat-quick-title">
+                <div class="sholat-quick-icon"><i class="fas fa-mosque"></i></div>
+                <div>
+                  <h3>Absen Sholat Mushola</h3>
+                  <p>Scan barcode printout di pintu mushola untuk Dzuhur &amp; Ashar</p>
+                </div>
+              </div>
+              <span class="sholat-window-pill" id="beranda-sholat-window-pill">Memeriksa...</span>
+            </div>
+
+            <div class="sholat-quick-status-row">
+              <div class="sholat-mini-pill" id="beranda-dzuhur-pill">
+                <i class="fas fa-sun"></i> <span>Dzuhur: Belum</span>
+              </div>
+              <div class="sholat-mini-pill" id="beranda-ashar-pill">
+                <i class="fas fa-cloud-sun"></i> <span>Ashar: Belum</span>
+              </div>
+            </div>
+
+            <div class="sholat-quick-actions">
+              <button type="button" class="btn btn-sholat-scan" onclick="openSholatScannerModal()">
+                <i class="fas fa-qrcode"></i> Scan Barcode Sholat
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('sholat')">
+                <i class="fas fa-clock-rotate-left"></i> Riwayat
+              </button>
             </div>
           </div>
 
@@ -302,6 +338,20 @@
             <p>Data rekapitulasi kehadiran berdasarkan catatan bapak/ibu guru dan guru piket.</p>
           </div>
 
+          <!-- Banner Pintasan Absen Sholat -->
+          <div class="sholat-inline-shortcut">
+            <div class="sholat-shortcut-left">
+              <i class="fas fa-mosque"></i>
+              <div>
+                <strong>Absensi Sholat Dzuhur &amp; Ashar</strong>
+                <span>Scan barcode di pintu mushola untuk mencatat kehadiran sholat ke Spreadsheet.</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sholat-scan btn-sm" onclick="openSholatScannerModal()">
+              <i class="fas fa-qrcode"></i> Scan Barcode
+            </button>
+          </div>
+
           <!-- Presence Summary Cards -->
           <div class="presence-kpi-grid">
             <div class="kpi-pill kpi-hadir">
@@ -347,6 +397,128 @@
               </div>
             </div>
             <div id="presence-history-container" class="table-responsive">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 2B: ABSEN SHOLAT ==================== -->
+        <div id="tab-sholat" class="tab-pane">
+          <div class="page-title-box">
+            <h2>Absen Sholat Dzuhur &amp; Ashar</h2>
+            <p>Arahkan kamera ke barcode di pintu mushola. Kehadiran otomatis tersimpan ke Spreadsheet sekolah.</p>
+          </div>
+
+          <!-- Setup Banner (Hanya tampil jika URL Spreadsheet belum dikonfigurasi) -->
+          <div id="sholat-setup-banner" class="sholat-setup-banner hidden">
+            <div class="sholat-setup-info">
+              <i class="fas fa-table"></i>
+              <div>
+                <strong>Koneksi Google Spreadsheet Belum Dikonfigurasi</strong>
+                <p>Tempel URL Web App Google Apps Script (<code>Code.gs</code>) agar hasil scan siswa langsung tersimpan ke Google Sheets.</p>
+              </div>
+            </div>
+            <div class="sholat-setup-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="openSholatConfigModal()">
+                <i class="fas fa-link"></i> Pasang / Uji URL Spreadsheet
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openSholatGuideModal()">
+                <i class="fas fa-book"></i> Panduan Setup
+              </button>
+            </div>
+          </div>
+
+          <!-- Hero Card Jadwal & Tombol Scan -->
+          <div class="sholat-hero-card">
+            <div class="sholat-hero-header">
+              <div>
+                <div class="sholat-date-label" id="sholat-today-date">-</div>
+                <div class="sholat-clock-display" id="sholat-live-clock">00:00:00</div>
+              </div>
+              <span class="sholat-session-badge" id="sholat-active-session-badge">Memeriksa Jadwal...</span>
+            </div>
+
+            <div class="sholat-today-grid">
+              <div class="sholat-prayer-card" id="sholat-card-dzuhur">
+                <div class="prayer-card-head">
+                  <span class="prayer-name"><i class="fas fa-sun"></i> Sholat Dzuhur</span>
+                  <span class="prayer-time-window" id="sholat-window-dzuhur">11:30 - 14:30</span>
+                </div>
+                <div class="prayer-status-value" id="sholat-status-dzuhur">Belum Absen</div>
+                <small class="prayer-subnote" id="sholat-note-dzuhur">Termasuk Sholat Jumat pada hari Jumat</small>
+              </div>
+
+              <div class="sholat-prayer-card" id="sholat-card-ashar">
+                <div class="prayer-card-head">
+                  <span class="prayer-name"><i class="fas fa-cloud-sun"></i> Sholat Ashar</span>
+                  <span class="prayer-time-window" id="sholat-window-ashar">14:45 - 17:45</span>
+                </div>
+                <div class="prayer-status-value" id="sholat-status-ashar">Belum Absen</div>
+                <small class="prayer-subnote" id="sholat-note-ashar">Berjamaah di Mushola Sekolah</small>
+              </div>
+            </div>
+
+            <!-- Opsional: Pemilih sholat uji coba jika enforceTimeWindow = false -->
+            <div id="sholat-test-mode-box" class="sholat-test-mode-box hidden">
+              <span><i class="fas fa-flask"></i> Mode Uji Coba (Validasi Jam Nonaktif):</span>
+              <select id="sholat-test-prayer-select" class="form-control-sm">
+                <option value="AUTO">Otomatis sesuai jam/barcode</option>
+                <option value="Dzuhur">Simulasikan Dzuhur</option>
+                <option value="Ashar">Simulasikan Ashar</option>
+              </select>
+            </div>
+
+            <button type="button" id="btn-open-sholat-scanner" class="btn btn-sholat-scan btn-block btn-lg" onclick="openSholatScannerModal()">
+              <i class="fas fa-camera"></i> Buka Kamera &amp; Scan Barcode Mushola
+            </button>
+
+            <div id="sholat-pending-banner" class="sholat-pending-banner hidden">
+              <div>
+                <i class="fas fa-cloud-arrow-up"></i>
+                <span id="sholat-pending-text">Ada data absen menunggu koneksi internet untuk dikirim ke Spreadsheet.</span>
+              </div>
+              <button type="button" class="btn btn-warning btn-sm" onclick="retryPendingSholatSync(true)">
+                <i class="fas fa-rotate"></i> Kirim Ulang
+              </button>
+            </div>
+          </div>
+
+          <!-- Sholat KPI Summary -->
+          <div class="presence-kpi-grid sholat-kpi-grid">
+            <div class="kpi-pill kpi-izin">
+              <span class="kpi-num" id="kpi-sholat-dzuhur">0</span>
+              <span class="kpi-label">Hadir Dzuhur</span>
+            </div>
+            <div class="kpi-pill kpi-sakit">
+              <span class="kpi-num" id="kpi-sholat-ashar">0</span>
+              <span class="kpi-label">Hadir Ashar</span>
+            </div>
+            <div class="kpi-pill kpi-hadir">
+              <span class="kpi-num" id="kpi-sholat-total">0</span>
+              <span class="kpi-label">Total Sholat</span>
+            </div>
+            <div class="kpi-pill kpi-terlambat">
+              <span class="kpi-num" id="kpi-sholat-bulan">0</span>
+              <span class="kpi-label">Bulan Ini</span>
+            </div>
+          </div>
+
+          <!-- Riwayat Absensi Sholat -->
+          <div class="content-card">
+            <div class="content-card-header flex-between" style="flex-wrap: wrap; gap: 10px;">
+              <h3><i class="fas fa-list-check text-primary"></i> Riwayat Absensi Sholat</h3>
+              <div class="filter-controls" style="display:flex; gap:8px; align-items:center;">
+                <select id="sholat-filter-type" class="form-control-sm" onchange="renderSholatHistory()">
+                  <option value="ALL">Semua Sholat</option>
+                  <option value="Dzuhur">Hanya Dzuhur</option>
+                  <option value="Ashar">Hanya Ashar</option>
+                </select>
+                <button type="button" id="btn-sync-sholat" class="btn btn-outline btn-sm" onclick="syncSholatHistory(true)" title="Sinkronkan dari Spreadsheet">
+                  <i class="fas fa-rotate"></i> Sinkron
+                </button>
+              </div>
+            </div>
+            <div id="sholat-history-container" class="table-responsive">
               <!-- Rendered via JS -->
             </div>
           </div>
@@ -539,7 +711,7 @@
                 <div class="detail-row">
                   <span class="detail-label">Versi Terpasang</span>
                   <span class="detail-value" id="prof-app-version">
-                    v1.1.9 <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>
+                    v1.2.0 <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>
                   </span>
                 </div>
                 <div class="detail-row">
@@ -606,6 +778,10 @@
         <i class="fas fa-calendar-check"></i>
         <span>Presensi</span>
       </button>
+      <button class="bottom-nav-item" onclick="switchTab('sholat')">
+        <i class="fas fa-mosque"></i>
+        <span>Sholat</span>
+      </button>
       <button class="bottom-nav-item" onclick="switchTab('nilai')">
         <i class="fas fa-chart-simple"></i>
         <span>Nilai</span>
@@ -616,7 +792,7 @@
       </button>
       <button class="bottom-nav-item" onclick="switchTab('bk')">
         <i class="fas fa-hand-holding-heart"></i>
-        <span>Layanan BK</span>
+        <span>BK</span>
       </button>
       <button class="bottom-nav-item" onclick="switchTab('profil')">
         <i class="fas fa-user"></i>
@@ -937,6 +1113,117 @@
         <button class="btn btn-primary" style="flex:2;" onclick="openPlayStoreForUpdate()">
           <i class="fab fa-google-play"></i> Perbarui Sekarang
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Scanner Barcode Absen Sholat -->
+  <div id="sholat-scanner-modal" class="modal-overlay scanner-modal-overlay" onclick="handleScannerBackdropClick(event)">
+    <div class="modal-box scanner-modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header scanner-modal-header">
+        <div>
+          <h3><i class="fas fa-qrcode"></i> Scan Barcode Absen Sholat</h3>
+          <span class="modal-subtitle" id="scanner-student-info">Siswa: -</span>
+        </div>
+        <button type="button" class="btn-close" onclick="closeSholatScannerModal()">&times;</button>
+      </div>
+
+      <div class="modal-body scanner-modal-body">
+        <div class="scanner-session-strip">
+          <span id="scanner-session-badge" class="sholat-session-badge">Mendeteksi Waktu Sholat...</span>
+          <span id="scanner-clock-mini" class="scanner-clock-mini">00:00</span>
+        </div>
+
+        <!-- Area Kamera -->
+        <div id="scanner-camera-wrapper" class="scanner-camera-wrapper">
+          <div id="sholat-qr-reader"></div>
+          <div id="sholat-native-reader" class="sholat-native-reader hidden">
+            <video id="sholat-native-video" playsinline muted autoplay></video>
+          </div>
+          <div class="scanner-overlay-guide" id="scanner-overlay-guide">
+            <div class="scanner-frame-box">
+              <span class="corner tl"></span>
+              <span class="corner tr"></span>
+              <span class="corner bl"></span>
+              <span class="corner br"></span>
+              <div class="scanner-laser-line"></div>
+            </div>
+          </div>
+        </div>
+
+        <p id="sholat-scanner-status" class="scanner-status-text">
+          <i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...
+        </p>
+
+        <div id="scanner-controls-row" class="scanner-controls-row">
+          <button type="button" id="btn-switch-camera" class="btn btn-outline btn-sm hidden" onclick="switchSholatCamera()">
+            <i class="fas fa-camera-rotate"></i> Ganti Kamera
+          </button>
+          <button type="button" id="btn-toggle-torch" class="btn btn-outline btn-sm hidden" onclick="toggleSholatTorch()">
+            <i class="fas fa-bolt"></i> Lampu
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeSholatScannerModal()">
+            <i class="fas fa-xmark"></i> Tutup
+          </button>
+        </div>
+
+        <!-- Panel Hasil Scan -->
+        <div id="sholat-scan-result" class="sholat-scan-result hidden">
+          <!-- Rendered dynamically via JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pengaturan URL Spreadsheet (Khusus Setup Developer / Admin Sebelum Build) -->
+  <div id="sholat-config-modal" class="modal-overlay" onclick="closeSholatConfigModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-table text-primary"></i> Koneksi Google Spreadsheet</h3>
+        <button type="button" class="btn-close" onclick="closeSholatConfigModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:12px; line-height:1.5;">
+          Tempel URL Web App Google Apps Script (<code>https://script.google.com/macros/s/.../exec</code>) hasil deploy file <code>google-apps-script/Code.gs</code> untuk pengujian langsung di perangkat ini.
+        </p>
+        <div class="form-group">
+          <label for="input-sholat-gas-url"><i class="fas fa-link"></i> URL Web App Google Apps Script</label>
+          <input type="url" id="input-sholat-gas-url" class="form-control" style="padding-left:14px;" placeholder="https://script.google.com/macros/s/.../exec">
+          <small class="form-hint">Untuk merilis ke semua siswa (Android APK &amp; Web), tempel juga URL ini ke <code>SHOLAT_CONFIG.spreadsheetWebhookUrl</code> di <code>app.js</code>.</small>
+        </div>
+        <div id="sholat-ping-status" style="font-size:0.84rem; margin-bottom:12px;"></div>
+        <div class="modal-footer-stacked">
+          <button type="button" class="btn btn-outline btn-block" onclick="testSholatSpreadsheetConnection()">
+            <i class="fas fa-plug-circle-check"></i> Uji Koneksi Spreadsheet
+          </button>
+          <button type="button" class="btn btn-primary btn-block" onclick="saveSholatDevWebhookUrl()">
+            <i class="fas fa-floppy-disk"></i> Simpan URL untuk Pengujian
+          </button>
+          <button type="button" class="btn btn-secondary btn-block" onclick="closeSholatConfigModal()">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Panduan Setup Spreadsheet & Barcode -->
+  <div id="sholat-guide-modal" class="modal-overlay" onclick="closeSholatGuideModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="fas fa-book text-primary"></i> Panduan Setup Spreadsheet</h3>
+        <button type="button" class="btn-close" onclick="closeSholatGuideModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <ol class="help-list" style="margin-top:0;">
+          <li>Buka Google Sheets baru (<code>sheets.new</code>), klik <b>Ekstensi &rarr; Apps Script</b>.</li>
+          <li>Salin seluruh kode dari file <code>google-apps-script/Code.gs</code> lalu simpan.</li>
+          <li>Jalankan fungsi <code>setupSpreadsheet</code> satu kali untuk membuat sheet <b>Absensi_Sholat</b> dan <b>Rekap_Siswa</b>.</li>
+          <li>Klik <b>Terapkan &rarr; Deployment baru &rarr; Aplikasi Web</b>, atur akses <b>Siapa saja (Anyone)</b>, lalu salin URL <code>/exec</code>.</li>
+          <li>Tempel URL tersebut pada tombol <b>Pasang / Uji URL Spreadsheet</b> atau secara permanen di <code>app.js</code> (<code>SHOLAT_CONFIG.spreadsheetWebhookUrl</code>).</li>
+          <li>Buka <code>admin-cetak-barcode-sholat.html</code> untuk mencetak barcode printout pintu mushola.</li>
+        </ol>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-block" onclick="closeSholatGuideModal()">Mengerti</button>
       </div>
     </div>
   </div>

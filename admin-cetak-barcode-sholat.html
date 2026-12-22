@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cetak Barcode Absensi Sholat Mushola - Saku Siswa</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="assets/js/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: #e2e8f0;
+      color: #0f172a;
+      padding: 24px;
+    }
+
+    /* Toolbar Pengaturan (Tidak ikut tercetak) */
+    .print-toolbar {
+      max-width: 820px;
+      margin: 0 auto 24px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 20px 24px;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12);
+      border: 1px solid #cbd5e1;
+    }
+    .toolbar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .toolbar-header h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.25rem;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .toolbar-header h1 i { color: #059669; }
+    .toolbar-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .control-group label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 6px;
+    }
+    .control-group input, .control-group select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    .toolbar-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      border: none;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-primary { background: #0284c7; color: #ffffff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-success { background: #059669; color: #ffffff; }
+    .btn-success:hover { background: #047857; }
+    .btn-outline { background: #f8fafc; color: #334155; border: 1.5px solid #cbd5e1; }
+    .toolbar-note {
+      font-size: 0.8rem;
+      color: #64748b;
+    }
+
+    /* Area Poster Siap Cetak */
+    .posters-container {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .poster-sheet {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 36px 32px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+      border: 3px solid #0284c7;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+    }
+    .poster-sheet:last-child {
+      page-break-after: auto;
+    }
+    .poster-sheet.theme-dzuhur { border-color: #0284c7; }
+    .poster-sheet.theme-ashar { border-color: #d97706; }
+    .poster-sheet.theme-universal { border-color: #059669; }
+
+    .poster-top-ribbon {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 18px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 14px;
+    }
+    .theme-universal .poster-top-ribbon { background: #d1fae5; color: #065f46; }
+    .theme-dzuhur .poster-top-ribbon { background: #e0f2fe; color: #075985; }
+    .theme-ashar .poster-top-ribbon { background: #fef3c7; color: #92400e; }
+
+    .poster-school {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #475569;
+      letter-spacing: 0.03em;
+      margin-bottom: 6px;
+    }
+    .poster-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 2.2rem;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.15;
+      margin-bottom: 10px;
+    }
+    .poster-subtitle {
+      font-size: 1rem;
+      color: #475569;
+      max-width: 560px;
+      margin: 0 auto 24px;
+      line-height: 1.5;
+    }
+
+    .qr-frame {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+      background: #ffffff;
+      border: 3px dashed #94a3b8;
+      border-radius: 20px;
+      margin-bottom: 20px;
+    }
+    .theme-universal .qr-frame { border-color: #10b981; background: #f0fdf4; }
+    .theme-dzuhur .qr-frame { border-color: #0ea5e9; background: #f0f9ff; }
+    .theme-ashar .qr-frame { border-color: #f59e0b; background: #fffbeb; }
+
+    .qr-inner {
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 14px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+    .qr-code-label {
+      margin-top: 12px;
+      font-family: monospace;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #334155;
+      background: #ffffff;
+      padding: 4px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+    }
+
+    .schedule-badges {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .schedule-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .schedule-pill i.dzuhur { color: #0284c7; }
+    .schedule-pill i.ashar { color: #d97706; }
+
+    .steps-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 18px 22px;
+      text-align: left;
+      max-width: 620px;
+      margin: 0 auto;
+    }
+    .steps-box h3 {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .steps-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .step-item {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.82rem;
+      color: #334155;
+      line-height: 1.45;
+    }
+    .step-num {
+      display: inline-flex;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #0284c7;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.78rem;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 6px;
+    }
+
+    @media (max-width: 640px) {
+      .steps-list { grid-template-columns: 1fr; }
+      .poster-title { font-size: 1.6rem; }
+    }
+
+    @media print {
+      @page { size: A4 portrait; margin: 12mm; }
+      body { background: #ffffff; padding: 0; }
+      .print-toolbar { display: none !important; }
+      .posters-container { max-width: 100%; gap: 0; }
+      .poster-sheet {
+        box-shadow: none;
+        border-radius: 16px;
+        margin: 0;
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="toolbar-header">
+      <h1><i class="fas fa-mosque"></i> Cetak Barcode Pintu Mushola — Saku Siswa</h1>
+      <a href="index.html" class="btn btn-outline"><i class="fas fa-arrow-left"></i> Kembali ke Aplikasi</a>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="control-group">
+        <label for="input-school">Nama Sekolah</label>
+        <input type="text" id="input-school" value="SMAN 1 Konawe Utara" oninput="renderPosters()">
+      </div>
+      <div class="control-group">
+        <label for="select-mode">Mode Barcode Printout</label>
+        <select id="select-mode" onchange="renderPosters()">
+          <option value="universal">1 Barcode Umum (Dzuhur &amp; Ashar Otomatis)</option>
+          <option value="separate">2 Barcode Terpisah (Dzuhur &amp; Ashar)</option>
+          <option value="all">Cetak Semua (Umum + Dzuhur + Ashar)</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label for="input-dzuhur-win">Jam Absen Dzuhur</label>
+        <input type="text" id="input-dzuhur-win" value="11:30 - 14:30 WITA" oninput="renderPosters()">
+      </div>
+      <div class="control-group">
+        <label for="input-ashar-win">Jam Absen Ashar</label>
+        <input type="text" id="input-ashar-win" value="14:45 - 17:45 WITA" oninput="renderPosters()">
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <span class="toolbar-note">
+        <i class="fas fa-circle-info"></i> Tempelkan hasil cetakan (laminating disarankan) di depan pintu masuk mushola.
+      </span>
+      <button type="button" class="btn btn-success" onclick="window.print()">
+        <i class="fas fa-print"></i> Cetak / Simpan PDF
+      </button>
+    </div>
+  </div>
+
+  <div id="posters-container" class="posters-container"></div>
+
+  <script>
+    function createPosterHtml(cfg) {
+      const school = document.getElementById("input-school").value.trim() || "SMAN 1 Konawe Utara";
+      const dzWin = document.getElementById("input-dzuhur-win").value.trim() || "11:30 - 14:30 WITA";
+      const asWin = document.getElementById("input-ashar-win").value.trim() || "14:45 - 17:45 WITA";
+
+      let scheduleHtml = "";
+      if (cfg.type === "universal") {
+        scheduleHtml = `
+          <div class="schedule-pill"><i class="fas fa-sun dzuhur"></i> Dzuhur: ${escapeHtml(dzWin)}</div>
+          <div class="schedule-pill"><i class="fas fa-cloud-sun ashar"></i> Ashar: ${escapeHtml(asWin)}</div>
+        `;
+      } else if (cfg.type === "dzuhur") {
+        scheduleHtml = `<div class="schedule-pill"><i class="fas fa-sun dzuhur"></i> Waktu Absen Dzuhur: ${escapeHtml(dzWin)}</div>`;
+      } else {
+        scheduleHtml = `<div class="schedule-pill"><i class="fas fa-cloud-sun ashar"></i> Waktu Absen Ashar: ${escapeHtml(asWin)}</div>`;
+      }
+
+      return `
+        <section class="poster-sheet ${cfg.theme}">
+          <div class="poster-top-ribbon">
+            <i class="fas fa-mosque"></i> ${cfg.ribbon}
+          </div>
+          <div class="poster-school">${escapeHtml(school)}</div>
+          <h2 class="poster-title">${cfg.title}</h2>
+          <p class="poster-subtitle">${cfg.subtitle}</p>
+
+          <div class="qr-frame">
+            <div class="qr-inner" id="${cfg.qrId}"></div>
+            <div class="qr-code-label">${cfg.code}</div>
+          </div>
+
+          <div class="schedule-badges">${scheduleHtml}</div>
+
+          <div class="steps-box">
+            <h3><i class="fas fa-mobile-screen-button"></i> Cara Melakukan Absensi Sholat</h3>
+            <div class="steps-list">
+              <div class="step-item">
+                <div class="step-num">1</div>
+                <div>Buka aplikasi <b>Saku Siswa</b> dan pastikan Anda sudah login dengan NISN.</div>
+              </div>
+              <div class="step-item">
+                <div class="step-num">2</div>
+                <div>Tekan tombol <b>Absen Sholat / Scan Barcode</b> di halaman Beranda atau menu Sholat.</div>
+              </div>
+              <div class="step-item">
+                <div class="step-num">3</div>
+                <div><b>Arahkan kamera</b> ke barcode ini hingga bunyi konfirmasi muncul di layar HP.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function escapeHtml(text) {
+      return String(text || "").replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#039;"
+      }[m]));
+    }
+
+    function renderPosters() {
+      const mode = document.getElementById("select-mode").value;
+      const container = document.getElementById("posters-container");
+
+      const posters = [];
+      if (mode === "universal" || mode === "all") {
+        posters.push({
+          type: "universal",
+          theme: "theme-universal",
+          ribbon: "Presensi Ibadah Mushola",
+          title: "SCAN BARCODE ABSEN SHOLAT",
+          subtitle: "Arahkan kamera aplikasi Saku Siswa ke barcode ini untuk mencatat kehadiran Sholat Dzuhur & Ashar berjamaah.",
+          code: "SAKU-SHOLAT-MUSHOLA",
+          qrId: "qr-universal"
+        });
+      }
+      if (mode === "separate" || mode === "all") {
+        posters.push({
+          type: "dzuhur",
+          theme: "theme-dzuhur",
+          ribbon: "Absen Sholat Dzuhur",
+          title: "BARCODE SHOLAT DZUHUR",
+          subtitle: "Khusus untuk presensi Sholat Dzuhur berjamaah (termasuk Sholat Jumat pada hari Jumat) di mushola sekolah.",
+          code: "SAKU-SHOLAT-DZUHUR",
+          qrId: "qr-dzuhur"
+        });
+        posters.push({
+          type: "ashar",
+          theme: "theme-ashar",
+          ribbon: "Absen Sholat Ashar",
+          title: "BARCODE SHOLAT ASHAR",
+          subtitle: "Khusus untuk presensi Sholat Ashar berjamaah di mushola sekolah sebelum pulang.",
+          code: "SAKU-SHOLAT-ASHAR",
+          qrId: "qr-ashar"
+        });
+      }
+
+      container.innerHTML = posters.map(createPosterHtml).join("");
+
+      posters.forEach(p => {
+        const el = document.getElementById(p.qrId);
+        if (!el) return;
+        if (typeof QRCode !== "undefined") {
+          new QRCode(el, {
+            text: p.code,
+            width: 260,
+            height: 260,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+          });
+        } else {
+          el.innerHTML = `<div style="padding:32px; color:#dc2626; font-weight:700;">Gagal memuat library QRCode.<br>Periksa koneksi internet untuk mencetak QR.</div>`;
+        }
+      });
+    }
+
+    document.addEventListener("DOMContentLoaded", renderPosters);
+  </script>
+</body>
+</html>

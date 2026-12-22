@@ -16,6 +16,30 @@ const SESSION_KEY = "saku_siswa_active_session";
 const CACHE_SCHOOL_DATA_KEY = "saku_siswa_school_data_cache";
 
 // ========================================================
+// KONFIGURASI ABSENSI SHOLAT (GOOGLE SPREADSHEET)
+// ========================================================
+const SHOLAT_CONFIG = {
+  // Tempel URL Web App Google Apps Script (.../exec) setelah deploy google-apps-script/Code.gs
+  spreadsheetWebhookUrl: "https://script.google.com/macros/s/AKfycbzE-pj7mUYQ_tsBKoBpM3Yzjq1pa7TR6qjkvqSzGK6V4wWsbH47C_fR7kOmo6T34ZFp/exec",
+  // Harus sama dengan CONFIG.SHARED_APP_KEY pada google-apps-script/Code.gs
+  appKey: "SAKU_SISWA_SHOLAT_2026",
+  // Validasi rentang jam sholat (ubah ke false sementara jika ingin uji coba di luar jam sholat)
+  enforceTimeWindow: true,
+  // Rentang waktu absen sholat (format 24 jam HH:mm)
+  windows: {
+    Dzuhur: { start: "11:30", end: "14:30" },
+    Ashar:  { start: "14:45", end: "17:45" }
+  },
+  // Daftar kode barcode yang diakui di depan pintu mushola
+  validBarcodes: {
+    universal: ["SAKU-SHOLAT-MUSHOLA", "SAKU_SHOLAT_MUSHOLA"],
+    dzuhur:    ["SAKU-SHOLAT-DZUHUR", "SAKU-SHOLAT:DZUHUR", "SAKU_SHOLAT_DZUHUR"],
+    ashar:     ["SAKU-SHOLAT-ASHAR", "SAKU-SHOLAT:ASHAR", "SAKU_SHOLAT_ASHAR"]
+  }
+};
+const SHOLAT_DEV_WEBHOOK_KEY = "saku_siswa_sholat_gas_url_dev";
+
+// ========================================================
 // [SEC] SECURITY UTILITIES
 // ========================================================
 
@@ -55,6 +79,8 @@ const SESSION_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 let appState = {
   activeStudent: null,
   activeClass: null,
+  hasDefaultPassword: null,
+  activeTab: "beranda",
   schoolData: {
     sekolah: "SMAN 1 Konawe Utara",
     kelas: [],
@@ -194,6 +220,7 @@ function normalizeSchoolData(data) {
 // ========================================================
 document.addEventListener("DOMContentLoaded", async () => {
   initServiceWorker();
+  initNativeBridgeObservers();
   await restoreSavedSession();
   hideLoading();
   // Inisialisasi Iklan Banner Google AdMob & Pengecekan Update Play Store
@@ -207,6 +234,30 @@ document.addEventListener("DOMContentLoaded", async () => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     checkAppUpdate(false);
+    if (appState.activeStudent) {
+      startSholatClock();
+      retryPendingSholatSync(false);
+    }
+  } else {
+    // Matikan kamera pemindai & hentikan timer jam saat aplikasi masuk background
+    stopSholatScanner();
+    stopSholatClock();
+  }
+});
+
+window.addEventListener("online", () => {
+  if (appState.activeStudent) {
+    retryPendingSholatSync(false);
+    syncSholatHistory(false);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const scannerModal = document.getElementById("sholat-scanner-modal");
+    if (scannerModal && scannerModal.classList.contains("active")) {
+      closeSholatScannerModal();
+    }
   }
 });
 
@@ -399,14 +450,15 @@ async function fetchCloudSchoolData(forceCloud = false) {
   }
 
   // 3. Jika ada sesi siswa aktif dan forceCloud = true, sinkronkan via Edge Function
-  if (appState.activeStudent && appState.activeStudent.nisn) {
+  const studentKey = getStudentAccountKey(appState.activeStudent);
+  if (appState.activeStudent && studentKey) {
     try {
       const res = await fetch(EDGE_FUNCTION_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "sync",
-          nisn: appState.activeStudent.nisn,
+          nisn: studentKey,
           studentId: appState.activeStudent.id
         })
       });
@@ -428,6 +480,24 @@ async function fetchCloudSchoolData(forceCloud = false) {
 // 4. CREDENTIALS & AUTENTIKASI SISWA (AKUN & SANDI NISN)
 // ========================================================
 const CREDENTIALS_KEY = "saku_siswa_student_credentials";
+
+function getStudentAccountKey(student) {
+  if (!student) return "";
+  return String(student.nisn || student.nis || "").trim();
+}
+
+function updateStoredSessionPasswordState(hasDefaultPassword) {
+  appState.hasDefaultPassword = typeof hasDefaultPassword === "boolean" ? hasDefaultPassword : null;
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const sess = JSON.parse(raw);
+    if (typeof hasDefaultPassword === "boolean") {
+      sess.hasDefaultPassword = hasDefaultPassword;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+    }
+  } catch (e) {}
+}
 
 function getStoredCredentialsMap() {
   try {
@@ -572,7 +642,7 @@ async function handleStudentLogin(e) {
     // [SEC-FIX] Login Berhasil: Client hanya menerima data milik siswa ini
     const cleanSchoolData = normalizeSchoolData(result.schoolData);
     await saveLocalDbData(cleanSchoolData);
-    loginStudent(result.student, cleanSchoolData);
+    loginStudent(result.student, cleanSchoolData, result.hasDefaultPassword);
 
     if (result.hasDefaultPassword) {
       setTimeout(() => {
@@ -586,9 +656,12 @@ async function handleStudentLogin(e) {
   }
 }
 
-function loginStudent(student, schoolData) {
+function loginStudent(student, schoolData, hasDefaultPassword = null) {
   appState.schoolData = normalizeSchoolData(schoolData);
   appState.activeStudent = student;
+  if (typeof hasDefaultPassword === "boolean") {
+    appState.hasDefaultPassword = hasDefaultPassword;
+  }
   const allClasses = appState.schoolData.kelas || [];
   appState.activeClass = allClasses.find(k => k.id === student.kelasId) || { id: student.kelasId, nama: "Kelas", tingkat: "-" };
   appState.isDemo = false;
@@ -600,6 +673,7 @@ function loginStudent(student, schoolData) {
       nisn: student.nisn || "",
       nis: student.nis || "",
       nama: student.nama || "",
+      hasDefaultPassword: typeof appState.hasDefaultPassword === "boolean" ? appState.hasDefaultPassword : undefined,
       loginAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + SESSION_EXPIRY_MS).toISOString()
     };
@@ -668,7 +742,8 @@ async function handleSuggestPasswordSubmit(e) {
   }
 
   const currentStudent = appState.activeStudent;
-  if (!currentStudent || !currentStudent.nisn) {
+  const studentKey = getStudentAccountKey(currentStudent);
+  if (!currentStudent || !studentKey) {
     showToast("Gagal memperbarui sandi: sesi siswa tidak valid.", "error");
     return;
   }
@@ -680,8 +755,8 @@ async function handleSuggestPasswordSubmit(e) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "change_password",
-        nisn: currentStudent.nisn,
-        oldPassword: currentStudent.nisn, // password awal bawaan NISN
+        nisn: studentKey,
+        oldPassword: studentKey, // password awal bawaan NISN/NIS
         newPassword: newPwd
       })
     });
@@ -693,7 +768,8 @@ async function handleSuggestPasswordSubmit(e) {
       return;
     }
 
-    setStudentCredential(currentStudent.nisn, newPwd);
+    setStudentCredential(studentKey, newPwd);
+    updateStoredSessionPasswordState(false);
 
     const modal = document.getElementById("suggest-password-modal");
     if (modal) modal.classList.remove("active");
@@ -738,7 +814,8 @@ async function handleChangePasswordSubmit(e) {
   const confirmPwd = (confirmPwdEl ? confirmPwdEl.value : "").trim();
 
   const currentStudent = appState.activeStudent;
-  if (!currentStudent || !currentStudent.nisn) {
+  const studentKey = getStudentAccountKey(currentStudent);
+  if (!currentStudent || !studentKey) {
     showToast("Sesi siswa tidak valid.", "error");
     return;
   }
@@ -762,7 +839,7 @@ async function handleChangePasswordSubmit(e) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "change_password",
-        nisn: currentStudent.nisn,
+        nisn: studentKey,
         oldPassword: oldPwd,
         newPassword: newPwd
       })
@@ -775,7 +852,8 @@ async function handleChangePasswordSubmit(e) {
       return;
     }
 
-    setStudentCredential(currentStudent.nisn, newPwd);
+    setStudentCredential(studentKey, newPwd);
+    updateStoredSessionPasswordState(false);
     closeChangePasswordModal();
     showToast("Kata sandi akun Anda berhasil diperbarui di Cloud!", "success");
     renderProfileTab();
@@ -787,9 +865,10 @@ async function handleChangePasswordSubmit(e) {
 
 async function resetCurrentStudentPassword() {
   const currentStudent = appState.activeStudent;
-  if (!currentStudent || !currentStudent.nisn) return;
+  const studentKey = getStudentAccountKey(currentStudent);
+  if (!currentStudent || !studentKey) return;
 
-  if (confirm(`Apakah Anda yakin ingin mengembalikan kata sandi akun ${currentStudent.nama} ke nomor NISN bawaan (${currentStudent.nisn})?`)) {
+  if (confirm(`Apakah Anda yakin ingin mengembalikan kata sandi akun ${currentStudent.nama} ke nomor bawaan (${studentKey})?`)) {
     showLoading("Mereset kata sandi di Server Cloud...");
     try {
       const res = await fetch(EDGE_FUNCTION_URL, {
@@ -797,7 +876,7 @@ async function resetCurrentStudentPassword() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "reset_password",
-          nisn: currentStudent.nisn,
+          nisn: studentKey,
           namaLengkap: currentStudent.nama
         })
       });
@@ -809,8 +888,9 @@ async function resetCurrentStudentPassword() {
         return;
       }
 
-      resetStudentCredential(currentStudent.nisn);
-      showToast("Kata sandi akun telah berhasil dikembalikan ke nomor NISN bawaan di Cloud.", "success");
+      resetStudentCredential(studentKey);
+      updateStoredSessionPasswordState(true);
+      showToast("Kata sandi akun telah berhasil dikembalikan ke nomor bawaan di Cloud.", "success");
       renderProfileTab();
     } catch(err) {
       hideLoading();
@@ -905,10 +985,10 @@ function showStudentSelectionModal(candidates, schoolData) {
     };
     card.innerHTML = `
       <div>
-        <div class="student-select-name">${s.nama}</div>
+        <div class="student-select-name">${escapeHtml(s.nama || "-")}</div>
         <div class="student-select-meta">
-          <i class="fas fa-chalkboard-user"></i> ${kelasNama} &nbsp;|&nbsp; 
-          <i class="fas fa-id-card"></i> NISN: ${s.nisn || '-'}
+          <i class="fas fa-chalkboard-user"></i> ${escapeHtml(kelasNama)} &nbsp;|&nbsp; 
+          <i class="fas fa-id-card"></i> NISN: ${escapeHtml(s.nisn || s.nis || '-')}
         </div>
       </div>
       <button type="button" class="student-select-btn">
@@ -938,19 +1018,49 @@ async function restoreSavedSession() {
         console.warn("Sesi kadaluarsa, silakan login ulang.");
         document.getElementById("login-view").classList.add("active");
         document.getElementById("main-view").classList.remove("active");
+        syncNativeStatusBar(false);
+        syncNativeBackInterceptor();
         return;
       }
 
-      const schoolData = await fetchCloudSchoolData(false);
+      let schoolData = await fetchCloudSchoolData(false);
+      let serverDefaultPwd = typeof sess.hasDefaultPassword === "boolean" ? sess.hasDefaultPassword : null;
+
+      // Fallback sinkronisasi jika IndexedDB cache dibersihkan oleh sistem Android
+      const sessKey = String(sess.nisn || sess.nis || "").trim();
+      if ((!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) && sess.studentId && sessKey) {
+        try {
+          const res = await fetch(EDGE_FUNCTION_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "sync",
+              nisn: sessKey,
+              studentId: sess.studentId
+            })
+          });
+          const result = await res.json();
+          if (result && result.success && result.schoolData) {
+            schoolData = normalizeSchoolData(result.schoolData);
+            appState.schoolData = schoolData;
+            await saveLocalDbData(schoolData);
+            if (typeof result.hasDefaultPassword === "boolean") {
+              serverDefaultPwd = result.hasDefaultPassword;
+            }
+          }
+        } catch (syncErr) {
+          console.warn("restoreSavedSession cloud fallback err:", syncErr);
+        }
+      }
+
       if (sess && sess.studentId && schoolData && Array.isArray(schoolData.siswa)) {
         // [SEC-FIX] Validasi: student yang di-restore harus benar-benar ada di database
-        // dan NISN harus cocok dengan yang tersimpan di sesi
         const student = schoolData.siswa.find(s =>
           s.id === sess.studentId &&
           (sess.nisn ? s.nisn === sess.nisn : true)
         );
         if (student) {
-          loginStudent(student, schoolData);
+          loginStudent(student, schoolData, serverDefaultPwd);
           syncDataLive(false);
           return;
         }
@@ -964,16 +1074,24 @@ async function restoreSavedSession() {
   // Jika belum ada sesi atau sesi tidak valid, pastikan tetap di Login View
   document.getElementById("login-view").classList.add("active");
   document.getElementById("main-view").classList.remove("active");
+  syncNativeStatusBar(false);
+  syncNativeBackInterceptor();
 }
 
 function logoutStudent() {
   if (confirm("Apakah Anda yakin ingin keluar dari portal siswa?")) {
+    stopSholatScanner();
+    stopSholatClock();
     localStorage.removeItem(SESSION_KEY);
     appState.activeStudent = null;
     appState.activeClass = null;
+    appState.hasDefaultPassword = null;
+    appState.activeTab = "beranda";
 
     document.getElementById("main-view").classList.remove("active");
     document.getElementById("login-view").classList.add("active");
+    syncNativeStatusBar(false);
+    syncNativeBackInterceptor();
     
     const nisnEl = document.getElementById("input-login-nisn") || document.getElementById("input-nisn");
     const pwdEl = document.getElementById("input-login-password");
@@ -992,10 +1110,12 @@ async function syncDataLive(isManual = false) {
   }
 
   const s = appState.activeStudent;
-  if (!s || !s.nisn) return;
+  const studentKey = getStudentAccountKey(s);
+  if (!s || !studentKey) return;
 
   const btnSync = document.getElementById("btn-sync-live");
-  if (btnSync) btnSync.classList.add("fa-spin");
+  const btnSyncIcon = btnSync ? btnSync.querySelector("i") : null;
+  if (btnSyncIcon) btnSyncIcon.classList.add("fa-spin");
 
   if (isManual) showLoading("Memperbarui data terbaru dari Cloud SMAN Saku...");
 
@@ -1005,13 +1125,13 @@ async function syncDataLive(isManual = false) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "sync",
-        nisn: s.nisn,
+        nisn: studentKey,
         studentId: s.id
       })
     });
     const result = await res.json();
 
-    if (btnSync) btnSync.classList.remove("fa-spin");
+    if (btnSyncIcon) btnSyncIcon.classList.remove("fa-spin");
     if (isManual) hideLoading();
 
     if (result && result.success && result.schoolData) {
@@ -1019,6 +1139,9 @@ async function syncDataLive(isManual = false) {
       const updatedStudent = (appState.schoolData.siswa || []).find(st => st.id === s.id) || result.student || s;
       appState.activeStudent = updatedStudent;
       appState.activeClass = (appState.schoolData.kelas || [])[0] || appState.activeClass;
+      if (typeof result.hasDefaultPassword === "boolean") {
+        updateStoredSessionPasswordState(result.hasDefaultPassword);
+      }
 
       await saveLocalDbData(appState.schoolData);
       renderAllViews();
@@ -1027,7 +1150,7 @@ async function syncDataLive(isManual = false) {
       showToast(result.error || "Tidak ada pembaruan data dari Cloud.", "info");
     }
   } catch(e) {
-    if (btnSync) btnSync.classList.remove("fa-spin");
+    if (btnSyncIcon) btnSyncIcon.classList.remove("fa-spin");
     if (isManual) hideLoading();
     if (isManual) showToast("Tidak dapat terhubung ke Cloud. Menampilkan data lokal terakhir.", "error");
   }
@@ -1039,8 +1162,13 @@ async function syncDataLive(isManual = false) {
 function enterMainView() {
   document.getElementById("login-view").classList.remove("active");
   document.getElementById("main-view").classList.add("active");
+  syncNativeStatusBar(true);
+  syncNativeBackInterceptor();
 
   renderAllViews();
+  startSholatClock();
+  retryPendingSholatSync(false);
+  syncSholatHistory(false);
 }
 
 function renderAllViews() {
@@ -1085,6 +1213,7 @@ function renderAllViews() {
   // 3. Render Specific Tabs
   renderDashboardTab();
   renderPresenceTab();
+  renderSholatTab();
   renderGradesTab();
   renderScheduleTab();
   renderBkTab();
@@ -1157,11 +1286,11 @@ function renderTodaySchedule() {
   container.innerHTML = jadwalKelas.map(j => `
     <div class="schedule-row">
       <div class="schedule-time-box">
-        <i class="fas fa-clock"></i> Jam Ke-${j.jamKe || '1'}
+        <i class="fas fa-clock"></i> Jam Ke-${escapeHtml(j.jamKe || '1')}
       </div>
       <div>
-        <div class="schedule-subject">${j.mapel || 'Pelajaran'}</div>
-        <div class="schedule-teacher">${getTeacherDisplayName(j.guruNama, j.mapel)}</div>
+        <div class="schedule-subject">${escapeHtml(j.mapel || 'Pelajaran')}</div>
+        <div class="schedule-teacher">${escapeHtml(getTeacherDisplayName(j.guruNama, j.mapel))}</div>
       </div>
       <div>
         <span class="status-badge status-Hadir">Aktif</span>
@@ -1261,10 +1390,10 @@ function renderPresenceHistory() {
           const displayStatus = (rawStatus.toLowerCase() === 'alpa') ? 'Absen' : rawStatus;
           return `
           <tr>
-            <td><b>${formatDateIndo(a.tanggal)}</b></td>
-            <td>${a.mapel || 'Presensi Harian / Piket'}</td>
-            <td><span class="status-badge status-${displayStatus}">${displayStatus}</span></td>
-            <td><small class="text-muted">${a.keterangan || '-'}</small></td>
+            <td><b>${escapeHtml(formatDateIndo(a.tanggal))}</b></td>
+            <td>${escapeHtml(a.mapel || 'Presensi Harian / Piket')}</td>
+            <td><span class="status-badge status-${escapeHtml(displayStatus)}">${escapeHtml(displayStatus)}</span></td>
+            <td><small class="text-muted">${escapeHtml(a.keterangan || '-')}</small></td>
           </tr>
         `;
         }).join("")}
@@ -1318,7 +1447,7 @@ function renderGradesTab() {
     const uasVal = findCategoryValue(items, "UAS");
 
     return `
-      <div class="grade-card" onclick="openGradeModal('${escapeHtml(mapel)}')">
+      <div class="grade-card" data-mapel="${escapeHtml(mapel)}" onclick="openGradeModal(this.getAttribute('data-mapel'))">
         <div class="grade-card-top">
           <div>
             <div class="grade-mapel-name">${escapeHtml(mapel)}</div>
@@ -1405,11 +1534,11 @@ function renderScheduleTab() {
             ${daySchedules.map(j => `
               <div class="schedule-row" style="padding: 8px 10px;">
                 <div>
-                  <div style="font-weight: 600; font-size: 0.88rem;">${j.mapel || 'Pelajaran'}</div>
-                  <div style="font-size: 0.75rem; color: #64748b;">${getTeacherDisplayName(j.guruNama, j.mapel)}</div>
+                  <div style="font-weight: 600; font-size: 0.88rem;">${escapeHtml(j.mapel || 'Pelajaran')}</div>
+                  <div style="font-size: 0.75rem; color: #64748b;">${escapeHtml(getTeacherDisplayName(j.guruNama, j.mapel))}</div>
                 </div>
                 <div style="font-weight: 700; font-size: 0.78rem; color: var(--primary);">
-                  Jam ${j.jamKe || '1'}
+                  Jam ${escapeHtml(j.jamKe || '1')}
                 </div>
               </div>
             `).join("")}
@@ -1435,17 +1564,21 @@ function renderProfileTab() {
   document.getElementById("prof-hp").textContent = s.noHp || "-";
 
   // Status Keamanan & Kata Sandi Siswa
-  const creds = getStudentCredential(s.nisn);
+  const studentKey = getStudentAccountKey(s);
+  const creds = getStudentCredential(studentKey);
   const statusEl = document.getElementById("prof-pwd-status");
   const updatedEl = document.getElementById("prof-pwd-updated");
   const resetBtn = document.getElementById("btn-reset-default-pwd");
 
   if (statusEl) {
-    if (creds && creds.hasChanged) {
+    const isCustomPassword = appState.hasDefaultPassword === false || (appState.hasDefaultPassword === null && creds && creds.hasChanged);
+    if (isCustomPassword) {
       statusEl.innerHTML = '<span class="badge-pwd-custom"><i class="fas fa-circle-check"></i> Sandi Kustom Aktif (Aman)</span>';
       if (updatedEl) {
-        const d = new Date(creds.updatedAt);
-        updatedEl.textContent = isNaN(d.getTime()) ? "Telah diperbarui" : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+        const d = creds && creds.updatedAt ? new Date(creds.updatedAt) : null;
+        updatedEl.textContent = (!d || isNaN(d.getTime()))
+          ? "Telah diperbarui di Cloud"
+          : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
       }
       if (resetBtn) resetBtn.style.display = "block";
     } else {
@@ -1768,16 +1901,27 @@ function renderBkLayananList(list) {
   }).join("");
 }
 
+function openExternalLinkSafe(url) {
+  if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.openExternalUrl === "function") {
+    const opened = window.AndroidNativeBridge.openExternalUrl(url);
+    if (!opened) {
+      showToast("Tidak ditemukan aplikasi untuk membuka tautan ini di perangkat Anda.", "warning");
+    }
+    return opened;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+  return true;
+}
+
 // Hubungi Kontak Sekolah / Wali
 function contactSchoolWhatsApp() {
-  const s = appState.activeStudent;
+  const s = appState.activeStudent || {};
   const k = appState.activeClass || {};
   const waliNama = getHomeroomTeacherName(k);
   const sapaan = waliNama && waliNama !== "Wali Kelas" ? `Halo Bapak/Ibu ${waliNama}` : `Halo Bapak/Ibu Wali Kelas`;
-  const msg = encodeURIComponent(`${sapaan}, saya ingin berkonsultasi mengenai perkembangan akademik anak saya:\nNama: ${s.nama || '-'}\nNISN: ${s.nisn || '-'}\nKelas: ${k.nama || '-'}\nSekolah: SMAN 1 Konawe Utara`);
+  const msg = encodeURIComponent(`${sapaan}, saya ingin berkonsultasi mengenai perkembangan akademik anak saya:\nNama: ${s.nama || '-'}\nNISN: ${s.nisn || s.nis || '-'}\nKelas: ${k.nama || '-'}\nSekolah: SMAN 1 Konawe Utara`);
   
-  // Buka WhatsApp
-  window.open(`https://wa.me/?text=${msg}`, '_blank');
+  openExternalLinkSafe(`https://wa.me/?text=${msg}`);
 }
 
 // Cetak Laporan Belajar / Simpan PDF
@@ -1827,10 +1971,22 @@ function printStudentReport() {
   }
 
   // Tampilkan watermark hanya saat print
+  const oldStyle = document.getElementById("sec-print-style");
+  if (oldStyle) oldStyle.remove();
   const style = document.createElement("style");
   style.id = "sec-print-style";
   style.textContent = `@media print { #${watermarkId} { display:flex !important; } }`;
   document.head.appendChild(style);
+
+  if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.printPage === "function") {
+    const namaSiswa = appState.activeStudent?.nama ? `Rapor ${appState.activeStudent.nama}` : "Rapor Saku Siswa";
+    window.AndroidNativeBridge.printPage(namaSiswa);
+    setTimeout(() => {
+      const s = document.getElementById("sec-print-style");
+      if (s) s.remove();
+    }, 3000);
+    return;
+  }
 
   window.print();
 
@@ -1841,8 +1997,62 @@ function printStudentReport() {
   }, 1000);
 }
 
+function initNativeBridgeObservers() {
+  if (typeof MutationObserver === "undefined") return;
+  const observer = new MutationObserver(() => syncNativeBackInterceptor());
+  document.querySelectorAll(".modal-overlay").forEach(modal => {
+    observer.observe(modal, { attributes: true, attributeFilter: ["class"] });
+  });
+}
+
+function syncNativeStatusBar(isMainView) {
+  if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.setStatusBarStyle === "function") {
+    window.AndroidNativeBridge.setStatusBarStyle(Boolean(isMainView));
+  }
+}
+
+function syncNativeBackInterceptor() {
+  if (!window.AndroidNativeBridge || typeof window.AndroidNativeBridge.setBackIntercept !== "function") {
+    return;
+  }
+  const hasActiveModal = Boolean(document.querySelector(".modal-overlay.active"));
+  const mainViewActive = document.getElementById("main-view")?.classList.contains("active");
+  const onSubTab = Boolean(mainViewActive && appState.activeTab && appState.activeTab !== "beranda");
+  window.AndroidNativeBridge.setBackIntercept(hasActiveModal || onSubTab);
+}
+
+window.__handleAndroidBackButton = function() {
+  const scannerModal = document.getElementById("sholat-scanner-modal");
+  if (scannerModal && scannerModal.classList.contains("active")) {
+    closeSholatScannerModal();
+    syncNativeBackInterceptor();
+    return;
+  }
+  const suggestModal = document.getElementById("suggest-password-modal");
+  if (suggestModal && suggestModal.classList.contains("active")) {
+    dismissSuggestPasswordModal();
+    syncNativeBackInterceptor();
+    return;
+  }
+  const openModal = document.querySelector(".modal-overlay.active");
+  if (openModal) {
+    openModal.classList.remove("active");
+    syncNativeBackInterceptor();
+    return;
+  }
+  const mainViewActive = document.getElementById("main-view")?.classList.contains("active");
+  if (mainViewActive && appState.activeTab !== "beranda") {
+    switchTab("beranda");
+    return;
+  }
+  syncNativeBackInterceptor();
+};
+
 // Tab Switching
 function switchTab(tabId) {
+  stopSholatScanner();
+  appState.activeTab = tabId || "beranda";
+
   // Hide all tab panes
   document.querySelectorAll(".tab-pane").forEach(el => el.classList.remove("active"));
   // Remove active from nav items
@@ -1859,6 +2069,11 @@ function switchTab(tabId) {
     }
   });
 
+  if (tabId === "sholat") {
+    renderSholatTab();
+  }
+
+  syncNativeBackInterceptor();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1920,16 +2135,19 @@ async function initAdMobBanner() {
       await AdMob.initialize({
         requestTrackingAuthorization: false,
         testingDevices: [],
-        initializeForTesting: false
+        initializeForTesting: false,
+        maxAdContentRating: "General"
       });
       isAdMobInitialized = true;
       console.log("Google AdMob SDK initialized.");
 
-      // Responsif: Sesuaikan posisi navigasi bawah otomatis saat banner tampil
+      // Responsif: Sesuaikan posisi navigasi bawah otomatis saat banner tampil atau tersembunyi
       try {
         await AdMob.addListener("bannerAdSizeChanged", (info) => {
-          if (info && info.height) {
-            document.documentElement.style.setProperty("--admob-banner-height", `${info.height}px`);
+          if (info && typeof info.height === "number") {
+            const h = Math.max(0, info.height);
+            document.documentElement.style.setProperty("--admob-banner-height", `${h}px`);
+            document.body.classList.toggle("has-admob-banner", h > 0);
           }
         });
       } catch (e) {}
@@ -1973,6 +2191,8 @@ const FlexibleUpdateInstallStatus = {
 
 let isFlexibleUpdateListenerRegistered = false;
 let appUpdateInstance = null;
+let lastAutoUpdateCheckAt = 0;
+const AUTO_UPDATE_CHECK_COOLDOWN_MS = 30 * 60 * 1000;
 
 function getAppUpdatePlugin() {
   if (appUpdateInstance) return appUpdateInstance;
@@ -1994,6 +2214,12 @@ async function checkAppUpdate(isManual = false) {
     }
     return;
   }
+
+  const now = Date.now();
+  if (!isManual && now - lastAutoUpdateCheckAt < AUTO_UPDATE_CHECK_COOLDOWN_MS) {
+    return;
+  }
+  lastAutoUpdateCheckAt = now;
 
   try {
     if (checkBtn) {
@@ -2127,6 +2353,1263 @@ async function openPlayStoreForUpdate() {
       console.warn("openAppStore error, fallback to direct url:", e);
     }
   }
-  window.open("https://play.google.com/store/apps/details?id=id.smansaku.siswa", "_system");
+  openExternalLinkSafe("https://play.google.com/store/apps/details?id=id.smansaku.siswa");
   closeAppUpdateModal();
+}
+
+// ========================================================
+// 8. ABSENSI SHOLAT DZUHUR & ASHAR (SCAN BARCODE + SPREADSHEET)
+// ========================================================
+let sholatClockTimer = null;
+let sholatScannerState = {
+  mode: null,
+  html5Qr: null,
+  nativeStream: null,
+  nativeRafId: null,
+  cameras: [],
+  cameraIndex: 0,
+  torchOn: false,
+  isStarting: false,
+  isProcessing: false
+};
+
+function getActiveSholatConfig() {
+  const serverCfg = appState.schoolData?.sholatConfig || {};
+  const hardcodedUrl = String(SHOLAT_CONFIG.spreadsheetWebhookUrl || "").trim();
+  const serverUrl = String(serverCfg.webhookUrl || "").trim();
+  const devUrl = (!hardcodedUrl && !serverUrl)
+    ? String(localStorage.getItem(SHOLAT_DEV_WEBHOOK_KEY) || "").trim()
+    : "";
+
+  return {
+    spreadsheetWebhookUrl: hardcodedUrl || serverUrl || devUrl,
+    isHardcodedOrServer: Boolean(hardcodedUrl || serverUrl),
+    appKey: String(serverCfg.appKey || SHOLAT_CONFIG.appKey || "").trim(),
+    enforceTimeWindow: typeof serverCfg.enforceTimeWindow === "boolean"
+      ? serverCfg.enforceTimeWindow
+      : SHOLAT_CONFIG.enforceTimeWindow,
+    windows: {
+      Dzuhur: serverCfg.dzuhurWindow || SHOLAT_CONFIG.windows.Dzuhur,
+      Ashar: serverCfg.asharWindow || SHOLAT_CONFIG.windows.Ashar
+    },
+    validBarcodes: SHOLAT_CONFIG.validBarcodes
+  };
+}
+
+function getLocalIsoDate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getLocalTimeHHMM(date = new Date()) {
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function getLocalTimeHHMMSS(date = new Date()) {
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
+function getIndoDayName(date = new Date()) {
+  const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+  return days[date.getDay()] || "-";
+}
+
+function parseHHMMToMinutes(hhmm) {
+  const parts = String(hhmm || "00:00").split(":");
+  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+}
+
+function isTimeInsideWindow(hhmm, win) {
+  if (!win || !win.start || !win.end) return false;
+  const cur = parseHHMMToMinutes(hhmm);
+  return cur >= parseHHMMToMinutes(win.start) && cur <= parseHHMMToMinutes(win.end);
+}
+
+function detectActiveSholatWindow(date = new Date()) {
+  const cfg = getActiveSholatConfig();
+  const hhmm = getLocalTimeHHMM(date);
+  if (isTimeInsideWindow(hhmm, cfg.windows.Dzuhur)) return "Dzuhur";
+  if (isTimeInsideWindow(hhmm, cfg.windows.Ashar)) return "Ashar";
+  return null;
+}
+
+function classifySholatBarcode(rawCode) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!code) return null;
+  const vb = SHOLAT_CONFIG.validBarcodes;
+  if (vb.universal.includes(code)) return "UNIVERSAL";
+  if (vb.dzuhur.includes(code)) return "DZUHUR";
+  if (vb.ashar.includes(code)) return "ASHAR";
+  return null;
+}
+
+function getSholatStorageKey(nisn) {
+  const clean = String(nisn || "").trim();
+  return clean ? `saku_siswa_sholat_history_${clean}` : null;
+}
+
+function getStudentSholatRecords(nisn = getStudentAccountKey(appState.activeStudent)) {
+  const key = getSholatStorageKey(nisn);
+  if (!key) return [];
+  try {
+    const raw = localStorage.getItem(key);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveStudentSholatRecords(records, nisn = getStudentAccountKey(appState.activeStudent)) {
+  const key = getSholatStorageKey(nisn);
+  if (!key || !Array.isArray(records)) return;
+  try {
+    // Urutkan terbaru dulu
+    const sorted = [...records].sort((a, b) => {
+      const ka = `${a.tanggal || ""} ${a.waktu || ""}`;
+      const kb = `${b.tanggal || ""} ${b.waktu || ""}`;
+      return kb.localeCompare(ka);
+    });
+    localStorage.setItem(key, JSON.stringify(sorted.slice(0, 365)));
+  } catch (e) {
+    console.warn("saveStudentSholatRecords err:", e);
+  }
+}
+
+function upsertLocalSholatRecord(record, nisn = getStudentAccountKey(appState.activeStudent)) {
+  if (!record || !record.tanggal || !record.sholat) return;
+  const list = getStudentSholatRecords(nisn);
+  const idx = list.findIndex(r => r.tanggal === record.tanggal && r.sholat === record.sholat);
+  if (idx !== -1) {
+    // Jangan timpa record yang sudah synced dengan unsynced
+    if (list[idx].synced && !record.synced) return;
+    list[idx] = { ...list[idx], ...record };
+  } else {
+    list.unshift(record);
+  }
+  saveStudentSholatRecords(list, nisn);
+}
+
+function findTodaySholatRecord(sholatType, dateStr = getLocalIsoDate()) {
+  const records = getStudentSholatRecords();
+  return records.find(r => r.tanggal === dateStr && r.sholat === sholatType) || null;
+}
+
+function startSholatClock() {
+  stopSholatClock();
+  updateSholatClockUI();
+  sholatClockTimer = setInterval(updateSholatClockUI, 1000);
+}
+
+function stopSholatClock() {
+  if (sholatClockTimer) {
+    clearInterval(sholatClockTimer);
+    sholatClockTimer = null;
+  }
+}
+
+function updateSholatClockUI() {
+  if (!appState.activeStudent) return;
+  const now = new Date();
+  const cfg = getActiveSholatConfig();
+  const activePrayer = detectActiveSholatWindow(now);
+  const timeHMS = getLocalTimeHHMMSS(now);
+  const timeHM = getLocalTimeHHMM(now);
+  const hari = getIndoDayName(now);
+  const tglLabel = now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+
+  const dateEl = document.getElementById("sholat-today-date");
+  if (dateEl) dateEl.textContent = `${hari}, ${tglLabel}`;
+
+  const clockEl = document.getElementById("sholat-live-clock");
+  if (clockEl) clockEl.textContent = timeHMS;
+
+  const miniClockEl = document.getElementById("scanner-clock-mini");
+  if (miniClockEl) miniClockEl.textContent = timeHM;
+
+  let badgeText = "Di Luar Jam Sholat";
+  let badgeClass = "";
+  if (activePrayer === "Dzuhur") {
+    badgeText = hari === "Jumat" ? "Waktu Dzuhur / Jumat Aktif" : "Waktu Sholat Dzuhur Aktif";
+    badgeClass = "active-dzuhur";
+  } else if (activePrayer === "Ashar") {
+    badgeText = "Waktu Sholat Ashar Aktif";
+    badgeClass = "active-ashar";
+  } else if (!cfg.enforceTimeWindow) {
+    badgeText = "Mode Uji Coba Aktif";
+  }
+
+  const sessionBadges = [
+    document.getElementById("sholat-active-session-badge"),
+    document.getElementById("beranda-sholat-window-pill"),
+    document.getElementById("scanner-session-badge")
+  ];
+  sessionBadges.forEach(el => {
+    if (!el) return;
+    el.className = el.id === "beranda-sholat-window-pill"
+      ? `sholat-window-pill ${badgeClass}`.trim()
+      : `sholat-session-badge ${badgeClass}`.trim();
+    el.textContent = badgeText;
+  });
+
+  const dzCard = document.getElementById("sholat-card-dzuhur");
+  const asCard = document.getElementById("sholat-card-ashar");
+  if (dzCard && !dzCard.classList.contains("is-done")) {
+    dzCard.classList.toggle("is-active-now", activePrayer === "Dzuhur");
+  }
+  if (asCard && !asCard.classList.contains("is-done")) {
+    asCard.classList.toggle("is-active-now", activePrayer === "Ashar");
+  }
+}
+
+function renderBerandaSholatCard() {
+  const today = getLocalIsoDate();
+  const dzRec = findTodaySholatRecord("Dzuhur", today);
+  const asRec = findTodaySholatRecord("Ashar", today);
+
+  const dzPill = document.getElementById("beranda-dzuhur-pill");
+  if (dzPill) {
+    dzPill.className = `sholat-mini-pill ${dzRec ? "done" : ""}`.trim();
+    dzPill.innerHTML = dzRec
+      ? `<i class="fas fa-circle-check"></i> <span>Dzuhur: Hadir (${sanitize(dzRec.waktu || "-")})</span>`
+      : `<i class="fas fa-sun"></i> <span>Dzuhur: Belum</span>`;
+  }
+
+  const asPill = document.getElementById("beranda-ashar-pill");
+  if (asPill) {
+    asPill.className = `sholat-mini-pill ${asRec ? "done" : ""}`.trim();
+    asPill.innerHTML = asRec
+      ? `<i class="fas fa-circle-check"></i> <span>Ashar: Hadir (${sanitize(asRec.waktu || "-")})</span>`
+      : `<i class="fas fa-cloud-sun"></i> <span>Ashar: Belum</span>`;
+  }
+}
+
+function renderSholatTab() {
+  if (!appState.activeStudent) return;
+  const cfg = getActiveSholatConfig();
+  const today = getLocalIsoDate();
+  const records = getStudentSholatRecords();
+
+  // Setup banner hanya muncul jika URL Spreadsheet belum dikonfigurasi sama sekali
+  const setupBanner = document.getElementById("sholat-setup-banner");
+  if (setupBanner) {
+    setupBanner.classList.toggle("hidden", Boolean(cfg.spreadsheetWebhookUrl));
+  }
+
+  // Tampilkan kontrol simulasi hanya jika enforceTimeWindow = false (mode uji coba)
+  const testModeBox = document.getElementById("sholat-test-mode-box");
+  if (testModeBox) {
+    testModeBox.classList.toggle("hidden", Boolean(cfg.enforceTimeWindow));
+  }
+
+  // Update window jam di kartu
+  const dzWinEl = document.getElementById("sholat-window-dzuhur");
+  if (dzWinEl) dzWinEl.textContent = `${cfg.windows.Dzuhur.start} - ${cfg.windows.Dzuhur.end}`;
+  const asWinEl = document.getElementById("sholat-window-ashar");
+  if (asWinEl) asWinEl.textContent = `${cfg.windows.Ashar.start} - ${cfg.windows.Ashar.end}`;
+
+  // Status hari ini (Dzuhur & Ashar)
+  const dzRec = findTodaySholatRecord("Dzuhur", today);
+  const asRec = findTodaySholatRecord("Ashar", today);
+
+  const dzCard = document.getElementById("sholat-card-dzuhur");
+  const dzStatusEl = document.getElementById("sholat-status-dzuhur");
+  const dzNoteEl = document.getElementById("sholat-note-dzuhur");
+  if (dzCard && dzStatusEl) {
+    dzCard.classList.toggle("is-done", Boolean(dzRec));
+    if (dzRec) {
+      dzCard.classList.remove("is-active-now");
+      dzStatusEl.innerHTML = `<i class="fas fa-circle-check"></i> Sudah Absen (${sanitize(dzRec.waktu || "-")})`;
+      if (dzNoteEl) dzNoteEl.textContent = dzRec.synced ? "Tersimpan di Google Spreadsheet" : "Menunggu sinkronisasi Spreadsheet";
+    } else {
+      dzStatusEl.textContent = "Belum Absen";
+      if (dzNoteEl) dzNoteEl.textContent = "Termasuk Sholat Jumat pada hari Jumat";
+    }
+  }
+
+  const asCard = document.getElementById("sholat-card-ashar");
+  const asStatusEl = document.getElementById("sholat-status-ashar");
+  const asNoteEl = document.getElementById("sholat-note-ashar");
+  if (asCard && asStatusEl) {
+    asCard.classList.toggle("is-done", Boolean(asRec));
+    if (asRec) {
+      asCard.classList.remove("is-active-now");
+      asStatusEl.innerHTML = `<i class="fas fa-circle-check"></i> Sudah Absen (${sanitize(asRec.waktu || "-")})`;
+      if (asNoteEl) asNoteEl.textContent = asRec.synced ? "Tersimpan di Google Spreadsheet" : "Menunggu sinkronisasi Spreadsheet";
+    } else {
+      asStatusEl.textContent = "Belum Absen";
+      if (asNoteEl) asNoteEl.textContent = "Berjamaah di Mushola Sekolah";
+    }
+  }
+
+  // Pending sync banner
+  const pendingList = records.filter(r => !r.synced);
+  const pendingBanner = document.getElementById("sholat-pending-banner");
+  const pendingText = document.getElementById("sholat-pending-text");
+  if (pendingBanner) {
+    pendingBanner.classList.toggle("hidden", pendingList.length === 0);
+    if (pendingText && pendingList.length > 0) {
+      pendingText.textContent = `${pendingList.length} absensi sholat belum terkirim ke Spreadsheet.`;
+    }
+  }
+
+  // Hitung KPI
+  const currentMonthPrefix = today.slice(0, 7);
+  const dzCount = records.filter(r => r.sholat === "Dzuhur").length;
+  const asCount = records.filter(r => r.sholat === "Ashar").length;
+  const monthCount = records.filter(r => String(r.tanggal || "").startsWith(currentMonthPrefix)).length;
+
+  const kpiDz = document.getElementById("kpi-sholat-dzuhur");
+  const kpiAs = document.getElementById("kpi-sholat-ashar");
+  const kpiTot = document.getElementById("kpi-sholat-total");
+  const kpiMon = document.getElementById("kpi-sholat-bulan");
+  if (kpiDz) kpiDz.textContent = dzCount;
+  if (kpiAs) kpiAs.textContent = asCount;
+  if (kpiTot) kpiTot.textContent = records.length;
+  if (kpiMon) kpiMon.textContent = monthCount;
+
+  updateSholatClockUI();
+  renderBerandaSholatCard();
+  renderSholatHistory();
+}
+
+function renderSholatHistory() {
+  const container = document.getElementById("sholat-history-container");
+  if (!container || !appState.activeStudent) return;
+
+  const filterEl = document.getElementById("sholat-filter-type");
+  const filterVal = filterEl ? filterEl.value : "ALL";
+  let list = getStudentSholatRecords();
+
+  if (filterVal !== "ALL") {
+    list = list.filter(r => r.sholat === filterVal);
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div style="text-align: center; padding: 30px; color: #64748b;">
+        <i class="fas fa-mosque" style="font-size: 2.5rem; color: #cbd5e1; margin-bottom: 10px;"></i>
+        <p>Belum ada riwayat absensi sholat yang tercatat.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <table class="presence-table">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>Sholat</th>
+          <th>Waktu Scan</th>
+          <th>Status</th>
+          <th>Spreadsheet</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${list.map(r => {
+          const isDzuhur = r.sholat === "Dzuhur";
+          const syncHtml = r.synced
+            ? `<span class="sholat-sync-badge synced"><i class="fas fa-cloud-check"></i> Tersimpan</span>`
+            : `<span class="sholat-sync-badge pending"><i class="fas fa-clock"></i> Pending</span>`;
+          return `
+            <tr>
+              <td>
+                <b>${sanitize(formatDateIndo(r.tanggal))}</b>
+                <br><small class="text-muted">${sanitize(r.hari || "")}</small>
+              </td>
+              <td>
+                <span class="sholat-type-badge ${isDzuhur ? "dzuhur" : "ashar"}">
+                  <i class="fas ${isDzuhur ? "fa-sun" : "fa-cloud-sun"}"></i> ${sanitize(r.sholat)}
+                </span>
+              </td>
+              <td><b>${sanitize(r.waktu || "-")}</b></td>
+              <td><span class="status-badge status-Hadir">${sanitize(r.status || "Hadir")}</span></td>
+              <td>${syncHtml}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+// ========================================================
+// SCANNER BARCODE MUSHOLA (HTML5-QRCODE + NATIVE FALLBACK)
+// ========================================================
+async function openSholatScannerModal() {
+  const s = appState.activeStudent;
+  if (!s) {
+    showToast("Silakan masuk ke akun siswa terlebih dahulu.", "error");
+    return;
+  }
+
+  const k = appState.activeClass || { nama: "-" };
+  const infoEl = document.getElementById("scanner-student-info");
+  if (infoEl) {
+    infoEl.textContent = `${s.nama || "Siswa"} (${k.nama || "-"}) • NISN: ${s.nisn || s.nis || "-"}`;
+  }
+
+  const resultEl = document.getElementById("sholat-scan-result");
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+
+  if (resultEl) { resultEl.classList.add("hidden"); resultEl.innerHTML = ""; }
+  if (camWrap) camWrap.classList.remove("hidden");
+  if (ctrlRow) ctrlRow.classList.remove("hidden");
+  if (statusEl) {
+    statusEl.classList.remove("hidden");
+    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
+  }
+
+  updateSholatClockUI();
+  document.getElementById("sholat-scanner-modal").classList.add("active");
+
+  await startSholatCamera();
+}
+
+function handleScannerBackdropClick(e) {
+  if (e && e.target && e.target.id === "sholat-scanner-modal") {
+    closeSholatScannerModal();
+  }
+}
+
+async function closeSholatScannerModal() {
+  await stopSholatScanner();
+  const modal = document.getElementById("sholat-scanner-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+async function startSholatCamera() {
+  if (sholatScannerState.isStarting) return;
+  sholatScannerState.isStarting = true;
+  sholatScannerState.isProcessing = false;
+  sholatScannerState.torchOn = false;
+
+  const statusEl = document.getElementById("sholat-scanner-status");
+  const switchBtn = document.getElementById("btn-switch-camera");
+  const torchBtn = document.getElementById("btn-toggle-torch");
+  if (switchBtn) switchBtn.classList.add("hidden");
+  if (torchBtn) {
+    torchBtn.classList.add("hidden");
+    torchBtn.innerHTML = `<i class="fas fa-bolt"></i> Lampu`;
+  }
+
+  await stopSholatScanner();
+
+  if (!window.isSecureContext) {
+    sholatScannerState.isStarting = false;
+    setScannerErrorUI("Akses kamera memerlukan koneksi HTTPS atau dibuka langsung melalui aplikasi Android Saku Siswa.");
+    return;
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    sholatScannerState.isStarting = false;
+    setScannerErrorUI("Perangkat atau browser ini tidak mendukung akses kamera.");
+    return;
+  }
+
+  try {
+    if (typeof Html5Qrcode !== "undefined") {
+      await startWithHtml5Qrcode();
+    } else if ("BarcodeDetector" in window) {
+      await startWithNativeBarcodeDetector();
+    } else {
+      throw new Error("SCANNER_UNAVAILABLE");
+    }
+
+    if (statusEl) {
+      statusEl.innerHTML = `<i class="fas fa-bullseye text-success"></i> Arahkan kamera ke barcode printout di pintu mushola`;
+    }
+  } catch (err) {
+    console.warn("startSholatCamera error:", err);
+    setScannerErrorUI(translateCameraError(err));
+  } finally {
+    sholatScannerState.isStarting = false;
+  }
+}
+
+async function startWithHtml5Qrcode() {
+  const qrEl = document.getElementById("sholat-qr-reader");
+  const nativeEl = document.getElementById("sholat-native-reader");
+  if (nativeEl) nativeEl.classList.add("hidden");
+  if (qrEl) {
+    qrEl.classList.remove("hidden");
+    qrEl.innerHTML = "";
+  }
+
+  const html5Qr = new Html5Qrcode("sholat-qr-reader", {
+    verbose: false,
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+  });
+  sholatScannerState.html5Qr = html5Qr;
+  sholatScannerState.mode = "html5qrcode";
+
+  const scanConfig = {
+    fps: 12,
+    qrbox: (viewfinderWidth, viewfinderHeight) => {
+      const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+      const size = Math.max(180, Math.min(280, Math.floor(minEdge * 0.72)));
+      return { width: size, height: size };
+    },
+    aspectRatio: 1.0
+  };
+
+  let started = false;
+  if (sholatScannerState.cameras.length > 0 && sholatScannerState.cameras[sholatScannerState.cameraIndex]) {
+    const camId = sholatScannerState.cameras[sholatScannerState.cameraIndex].id;
+    await html5Qr.start(camId, scanConfig, onBarcodeDetected, () => {});
+    started = true;
+  }
+
+  if (!started) {
+    try {
+      await html5Qr.start({ facingMode: "environment" }, scanConfig, onBarcodeDetected, () => {});
+      started = true;
+    } catch (envErr) {
+      // Fallback jika facingMode environment gagal (misal webcam laptop)
+      const cams = await Html5Qrcode.getCameras();
+      if (!cams || cams.length === 0) throw envErr;
+      sholatScannerState.cameras = cams;
+      sholatScannerState.cameraIndex = 0;
+      await html5Qr.start(cams[0].id, scanConfig, onBarcodeDetected, () => {});
+      started = true;
+    }
+  }
+
+  if (started) {
+    // Deteksi kamera tambahan secara non-blocking untuk tombol ganti kamera
+    Html5Qrcode.getCameras().then(cams => {
+      if (Array.isArray(cams) && cams.length > 1) {
+        sholatScannerState.cameras = cams;
+        const switchBtn = document.getElementById("btn-switch-camera");
+        if (switchBtn) switchBtn.classList.remove("hidden");
+      }
+    }).catch(() => {});
+
+    // Cek dukungan lampu flash / torch
+    try {
+      const caps = html5Qr.getRunningTrackCameraCapabilities();
+      if (caps && typeof caps.torchFeature === "function" && caps.torchFeature().isSupported()) {
+        const torchBtn = document.getElementById("btn-toggle-torch");
+        if (torchBtn) torchBtn.classList.remove("hidden");
+      }
+    } catch (e) {}
+  }
+}
+
+async function startWithNativeBarcodeDetector() {
+  const qrEl = document.getElementById("sholat-qr-reader");
+  const nativeEl = document.getElementById("sholat-native-reader");
+  const video = document.getElementById("sholat-native-video");
+  if (qrEl) qrEl.classList.add("hidden");
+  if (nativeEl) nativeEl.classList.remove("hidden");
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  });
+  sholatScannerState.nativeStream = stream;
+  sholatScannerState.mode = "native";
+  video.srcObject = stream;
+  await video.play();
+
+  const detector = new window.BarcodeDetector({
+    formats: ["qr_code", "code_128", "code_39", "ean_13", "ean_8", "upc_a", "upc_e"]
+  });
+
+  let lastDetectAt = 0;
+  const loop = async (ts) => {
+    if (sholatScannerState.mode !== "native" || sholatScannerState.isProcessing) return;
+    if (ts - lastDetectAt > 120 && video.readyState >= 2) {
+      lastDetectAt = ts;
+      try {
+        const barcodes = await detector.detect(video);
+        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+          onBarcodeDetected(barcodes[0].rawValue);
+          return;
+        }
+      } catch (e) {}
+    }
+    sholatScannerState.nativeRafId = requestAnimationFrame(loop);
+  };
+  sholatScannerState.nativeRafId = requestAnimationFrame(loop);
+}
+
+async function stopSholatScanner() {
+  if (sholatScannerState.nativeRafId) {
+    cancelAnimationFrame(sholatScannerState.nativeRafId);
+    sholatScannerState.nativeRafId = null;
+  }
+
+  if (sholatScannerState.nativeStream) {
+    try {
+      sholatScannerState.nativeStream.getTracks().forEach(t => t.stop());
+    } catch (e) {}
+    sholatScannerState.nativeStream = null;
+  }
+
+  const video = document.getElementById("sholat-native-video");
+  if (video) video.srcObject = null;
+
+  if (sholatScannerState.html5Qr) {
+    const qr = sholatScannerState.html5Qr;
+    sholatScannerState.html5Qr = null;
+    try {
+      if (qr.isScanning) {
+        await qr.stop();
+      }
+      qr.clear();
+    } catch (e) {}
+  }
+
+  sholatScannerState.mode = null;
+  sholatScannerState.torchOn = false;
+}
+
+async function switchSholatCamera() {
+  if (sholatScannerState.cameras.length <= 1) return;
+  sholatScannerState.cameraIndex = (sholatScannerState.cameraIndex + 1) % sholatScannerState.cameras.length;
+  await startSholatCamera();
+}
+
+async function toggleSholatTorch() {
+  if (!sholatScannerState.html5Qr || !sholatScannerState.html5Qr.isScanning) return;
+  try {
+    const nextState = !sholatScannerState.torchOn;
+    const caps = sholatScannerState.html5Qr.getRunningTrackCameraCapabilities();
+    if (caps && typeof caps.torchFeature === "function") {
+      const torch = caps.torchFeature();
+      if (torch && torch.isSupported()) {
+        await torch.apply(nextState);
+        sholatScannerState.torchOn = nextState;
+        const torchBtn = document.getElementById("btn-toggle-torch");
+        if (torchBtn) {
+          torchBtn.innerHTML = nextState
+            ? `<i class="fas fa-bolt"></i> Matikan Lampu`
+            : `<i class="fas fa-bolt"></i> Lampu`;
+        }
+      }
+    }
+  } catch (e) {
+    showToast("Lampu kilat tidak didukung kamera ini.", "info");
+  }
+}
+
+function translateCameraError(err) {
+  const msg = String(err?.message || err || "");
+  const name = String(err?.name || "");
+  if (name === "NotAllowedError" || name === "PermissionDeniedError" || /permission|denied/i.test(msg)) {
+    return "Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser atau aplikasi Android lalu coba lagi.";
+  }
+  if (name === "NotFoundError" || /not found|requested device not found/i.test(msg)) {
+    return "Kamera tidak ditemukan pada perangkat ini.";
+  }
+  if (name === "NotReadableError" || /in use|could not start/i.test(msg)) {
+    return "Kamera sedang digunakan aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi.";
+  }
+  if (msg === "SCANNER_UNAVAILABLE") {
+    return "Modul pemindai barcode gagal dimuat. Pastikan perangkat terhubung internet saat membuka pertama kali.";
+  }
+  return "Gagal menyalakan kamera pemindai. Silakan tutup dan coba lagi.";
+}
+
+function setScannerErrorUI(message) {
+  const statusEl = document.getElementById("sholat-scanner-status");
+  if (statusEl) {
+    statusEl.innerHTML = `<span style="color:#dc2626;"><i class="fas fa-triangle-exclamation"></i> ${sanitize(message)}</span>`;
+  }
+}
+
+function playScanBeep(isSuccess = true) {
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(isSuccess ? [80, 40, 120] : 200);
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = isSuccess ? 880 : 320;
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (isSuccess ? 0.18 : 0.25));
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (isSuccess ? 0.2 : 0.26));
+  } catch (e) {}
+}
+
+async function onBarcodeDetected(decodedText) {
+  if (sholatScannerState.isProcessing) return;
+  sholatScannerState.isProcessing = true;
+
+  // Beri jeda 1 tick agar callback internal html5-qrcode selesai sebelum stop()
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await stopSholatScanner();
+
+  const s = appState.activeStudent;
+  const k = appState.activeClass || { nama: "-" };
+  const cfg = getActiveSholatConfig();
+  const cleanCode = String(decodedText || "").trim().toUpperCase();
+  const barcodeType = classifySholatBarcode(cleanCode);
+
+  if (!barcodeType) {
+    playScanBeep(false);
+    showScannerResult({
+      type: "error",
+      title: "Barcode Tidak Dikenali",
+      message: "Barcode yang dipindai bukan barcode absensi mushola resmi Saku Siswa. Arahkan kamera ke printout barcode di depan pintu mushola.",
+      details: [
+        { label: "Kode Terbaca", value: cleanCode || "-" }
+      ]
+    });
+    return;
+  }
+
+  const now = new Date();
+  const todayStr = getLocalIsoDate(now);
+  const timeHMS = getLocalTimeHHMMSS(now);
+  const timeHM = getLocalTimeHHMM(now);
+  const hari = getIndoDayName(now);
+
+  // Tentukan Sholat Dzuhur atau Ashar
+  let sholat = "";
+  const activeWinSholat = detectActiveSholatWindow(now);
+  const testSelect = document.getElementById("sholat-test-prayer-select");
+  const testChoice = testSelect ? testSelect.value : "AUTO";
+
+  if (barcodeType === "DZUHUR") {
+    sholat = "Dzuhur";
+  } else if (barcodeType === "ASHAR") {
+    sholat = "Ashar";
+  } else {
+    if (activeWinSholat) {
+      sholat = activeWinSholat;
+    } else if (!cfg.enforceTimeWindow) {
+      sholat = (testChoice === "Dzuhur" || testChoice === "Ashar")
+        ? testChoice
+        : (parseHHMMToMinutes(timeHM) < parseHHMMToMinutes("14:35") ? "Dzuhur" : "Ashar");
+    } else {
+      playScanBeep(false);
+      showScannerResult({
+        type: "error",
+        title: "Di Luar Jam Absen Sholat",
+        message: `Saat ini pukul ${timeHM}. Absen Sholat Dzuhur dibuka pukul ${cfg.windows.Dzuhur.start}-${cfg.windows.Dzuhur.end} dan Sholat Ashar pukul ${cfg.windows.Ashar.start}-${cfg.windows.Ashar.end}.`,
+        details: [
+          { label: "Jam Perangkat", value: timeHMS },
+          { label: "Jadwal Dzuhur", value: `${cfg.windows.Dzuhur.start} - ${cfg.windows.Dzuhur.end}` },
+          { label: "Jadwal Ashar", value: `${cfg.windows.Ashar.start} - ${cfg.windows.Ashar.end}` }
+        ]
+      });
+      return;
+    }
+  }
+
+  // Validasi kesesuaian waktu sholat spesifik
+  if (cfg.enforceTimeWindow) {
+    const win = cfg.windows[sholat];
+    if (!isTimeInsideWindow(timeHM, win)) {
+      playScanBeep(false);
+      showScannerResult({
+        type: "error",
+        title: `Bukan Waktu Sholat ${sholat}`,
+        message: `Barcode ini khusus untuk Sholat ${sholat} (${win.start} - ${win.end}). Saat ini pukul ${timeHM}.`,
+        details: [
+          { label: "Jenis Barcode", value: `Sholat ${sholat}` },
+          { label: "Jam Sekarang", value: timeHM }
+        ]
+      });
+      return;
+    }
+  }
+
+  // Cek duplikasi lokal: 1x absen per sholat per hari
+  const existingToday = findTodaySholatRecord(sholat, todayStr);
+  if (existingToday) {
+    playScanBeep(false);
+    showScannerResult({
+      type: "warning",
+      title: `Sudah Absen Sholat ${sholat}`,
+      message: `Anda sudah tercatat hadir Sholat ${sholat} hari ini pada pukul ${existingToday.waktu || "-"}. Setiap siswa cukup melakukan 1 kali scan per waktu sholat.`,
+      details: [
+        { label: "Nama Siswa", value: s.nama || "-" },
+        { label: "Tanggal", value: `${hari}, ${formatDateIndo(todayStr)}` },
+        { label: "Waktu Tercatat", value: existingToday.waktu || "-" }
+      ]
+    });
+    return;
+  }
+
+  // Cek apakah URL Google Spreadsheet sudah diisi
+  if (!cfg.spreadsheetWebhookUrl) {
+    playScanBeep(false);
+    showScannerResult({
+      type: "warning",
+      title: "Barcode Terbaca — Spreadsheet Belum Terhubung",
+      message: `Barcode (${cleanCode}) valid untuk Sholat ${sholat}, namun URL Google Apps Script Spreadsheet belum dipasang sehingga data belum dikirim.`,
+      showConfigButton: true,
+      details: [
+        { label: "Siswa", value: `${s.nama || "-"} (${k.nama || "-"})` },
+        { label: "Sholat", value: sholat },
+        { label: "Barcode", value: cleanCode }
+      ]
+    });
+    return;
+  }
+
+  // Kirim ke Google Spreadsheet
+  showScannerProcessingState(`Menyimpan absensi Sholat ${sholat} ke Spreadsheet...`);
+
+  const payload = {
+    action: "absen_sholat",
+    appKey: cfg.appKey,
+    nisn: String(s.nisn || s.nis || "").trim(),
+    nis: String(s.nis || "-").trim(),
+    nama: String(s.nama || "").trim(),
+    kelas: String(k.nama || "-").trim(),
+    sholat: sholat,
+    tanggal: todayStr,
+    hari: hari,
+    waktu: timeHMS,
+    kodeBarcode: cleanCode,
+    perangkat: window.Capacitor?.isNativePlatform?.() ? "Android App (Saku Siswa)" : "Web / PWA (Saku Siswa)"
+  };
+
+  try {
+    const response = await postSholatToSpreadsheet(cfg.spreadsheetWebhookUrl, payload);
+
+    if (response && response.success) {
+      playScanBeep(true);
+      const savedRecord = response.record || {
+        tanggal: todayStr,
+        hari: hari,
+        waktu: timeHMS,
+        sholat: sholat,
+        nisn: payload.nisn,
+        nis: payload.nis,
+        nama: payload.nama,
+        kelas: payload.kelas,
+        status: "Hadir",
+        kodeBarcode: cleanCode,
+        synced: true
+      };
+      savedRecord.synced = true;
+      upsertLocalSholatRecord(savedRecord);
+      renderSholatTab();
+
+      showScannerResult({
+        type: "success",
+        title: `Absen Sholat ${savedRecord.sholat} Berhasil!`,
+        message: "Kehadiran Anda telah dicatat dan tersimpan otomatis di Google Spreadsheet sekolah.",
+        details: [
+          { label: "Nama Siswa", value: savedRecord.nama || s.nama },
+          { label: "Kelas", value: savedRecord.kelas || k.nama },
+          { label: "Sholat", value: savedRecord.sholat },
+          { label: "Tanggal", value: `${savedRecord.hari || hari}, ${formatDateIndo(savedRecord.tanggal)}` },
+          { label: "Waktu Scan", value: savedRecord.waktu || timeHMS },
+          { label: "Spreadsheet", value: "Tersimpan" }
+        ]
+      });
+      return;
+    }
+
+    if (response && response.duplicate) {
+      playScanBeep(false);
+      if (response.existingRecord) {
+        upsertLocalSholatRecord({
+          tanggal: response.existingRecord.tanggal || todayStr,
+          hari: hari,
+          waktu: response.existingRecord.waktu || "-",
+          sholat: response.existingRecord.sholat || sholat,
+          status: response.existingRecord.status || "Hadir",
+          synced: true
+        });
+        renderSholatTab();
+      }
+      showScannerResult({
+        type: "warning",
+        title: `Sudah Absen Sholat ${sholat}`,
+        message: response.error || `Anda sudah melakukan absen Sholat ${sholat} hari ini.`,
+        details: [
+          { label: "Nama Siswa", value: s.nama || "-" },
+          { label: "Waktu Tercatat", value: response.existingRecord?.waktu || "-" }
+        ]
+      });
+      return;
+    }
+
+    playScanBeep(false);
+    showScannerResult({
+      type: "error",
+      title: "Gagal Mencatat Absensi",
+      message: (response && response.error) || "Server Spreadsheet menolak permintaan absensi.",
+      details: [
+        { label: "Sholat", value: sholat },
+        { label: "Kode", value: response?.code || "-" }
+      ]
+    });
+  } catch (networkErr) {
+    console.warn("postSholatToSpreadsheet network error:", networkErr);
+    playScanBeep(true);
+    // Simpan sementara di antrean offline perangkat agar tetap tersinkron saat internet kembali stabil
+    const pendingRecord = {
+      tanggal: todayStr,
+      hari: hari,
+      waktu: timeHMS,
+      sholat: sholat,
+      nisn: payload.nisn,
+      nis: payload.nis,
+      nama: payload.nama,
+      kelas: payload.kelas,
+      status: "Hadir",
+      kodeBarcode: cleanCode,
+      perangkat: payload.perangkat,
+      synced: false
+    };
+    upsertLocalSholatRecord(pendingRecord);
+    renderSholatTab();
+
+    showScannerResult({
+      type: "warning",
+      title: `Absen Sholat ${sholat} Tersimpan Sementara`,
+      message: "Koneksi internet sedang tidak stabil sehingga data disimpan di perangkat dan akan otomatis dikirim ke Spreadsheet saat online.",
+      details: [
+        { label: "Nama Siswa", value: payload.nama },
+        { label: "Sholat", value: sholat },
+        { label: "Waktu Scan", value: timeHMS },
+        { label: "Status Sync", value: "Menunggu Koneksi" }
+      ]
+    });
+  }
+}
+
+async function postSholatToSpreadsheet(webhookUrl, payload) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+  try {
+    // Gunakan text/plain agar Google Apps Script Web App tidak memicu preflight OPTIONS CORS
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      signal: controller ? controller.signal : undefined
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (parseErr) {
+      throw new Error("Respons Spreadsheet tidak berbentuk JSON.");
+    }
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function showScannerProcessingState(text) {
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+  const resultEl = document.getElementById("sholat-scan-result");
+
+  if (camWrap) camWrap.classList.add("hidden");
+  if (ctrlRow) ctrlRow.classList.add("hidden");
+  if (statusEl) statusEl.classList.add("hidden");
+  if (resultEl) {
+    resultEl.classList.remove("hidden");
+    resultEl.innerHTML = `
+      <div class="scan-result-icon" style="background:#e0f2fe; color:#0284c7;">
+        <i class="fas fa-spinner fa-spin"></i>
+      </div>
+      <h4>Mengirim Data...</h4>
+      <p>${sanitize(text)}</p>
+    `;
+  }
+}
+
+function showScannerResult({ type, title, message, details = [], showConfigButton = false }) {
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+  const resultEl = document.getElementById("sholat-scan-result");
+
+  if (camWrap) camWrap.classList.add("hidden");
+  if (ctrlRow) ctrlRow.classList.add("hidden");
+  if (statusEl) statusEl.classList.add("hidden");
+  if (!resultEl) return;
+
+  const iconClass = type === "success"
+    ? "fa-circle-check"
+    : type === "warning"
+      ? "fa-triangle-exclamation"
+      : "fa-circle-xmark";
+
+  const detailsHtml = details.length > 0
+    ? `<div class="scan-result-details">${details.map(d => `
+        <div>
+          <span class="text-muted">${sanitize(d.label)}</span>
+          <strong>${sanitize(d.value)}</strong>
+        </div>
+      `).join("")}</div>`
+    : "";
+
+  const extraBtn = showConfigButton
+    ? `<button type="button" class="btn btn-primary" onclick="closeSholatScannerModal(); openSholatConfigModal();">
+         <i class="fas fa-link"></i> Pasang URL Spreadsheet
+       </button>`
+    : `<button type="button" class="btn btn-outline" onclick="retryOpenSholatScanner()">
+         <i class="fas fa-qrcode"></i> Scan Lagi
+       </button>`;
+
+  resultEl.classList.remove("hidden");
+  resultEl.innerHTML = `
+    <div class="scan-result-icon ${sanitize(type)}">
+      <i class="fas ${iconClass}"></i>
+    </div>
+    <h4>${sanitize(title)}</h4>
+    <p>${sanitize(message)}</p>
+    ${detailsHtml}
+    <div class="scan-result-actions">
+      ${extraBtn}
+      <button type="button" class="btn btn-primary" onclick="closeSholatScannerModal()">
+        <i class="fas fa-check"></i> Selesai
+      </button>
+    </div>
+  `;
+}
+
+async function retryOpenSholatScanner() {
+  const resultEl = document.getElementById("sholat-scan-result");
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+
+  if (resultEl) { resultEl.classList.add("hidden"); resultEl.innerHTML = ""; }
+  if (camWrap) camWrap.classList.remove("hidden");
+  if (ctrlRow) ctrlRow.classList.remove("hidden");
+  if (statusEl) {
+    statusEl.classList.remove("hidden");
+    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
+  }
+  await startSholatCamera();
+}
+
+async function retryPendingSholatSync(isManual = false) {
+  const s = appState.activeStudent;
+  const k = appState.activeClass || { nama: "-" };
+  const cfg = getActiveSholatConfig();
+  const studentKey = getStudentAccountKey(s);
+  if (!s || !studentKey || !cfg.spreadsheetWebhookUrl) return;
+
+  const records = getStudentSholatRecords(studentKey);
+  const pending = records.filter(r => !r.synced);
+  if (pending.length === 0) {
+    if (isManual) showToast("Semua data absen sholat sudah tersinkron.", "success");
+    return;
+  }
+
+  let syncedCount = 0;
+  for (const item of pending) {
+    try {
+      const res = await postSholatToSpreadsheet(cfg.spreadsheetWebhookUrl, {
+        action: "absen_sholat",
+        appKey: cfg.appKey,
+        nisn: item.nisn || studentKey,
+        nis: item.nis || String(s.nis || "-").trim(),
+        nama: item.nama || String(s.nama || "").trim(),
+        kelas: item.kelas || String(k.nama || "-").trim(),
+        sholat: item.sholat,
+        tanggal: item.tanggal,
+        hari: item.hari,
+        waktu: item.waktu,
+        kodeBarcode: item.kodeBarcode || "SAKU-SHOLAT-MUSHOLA",
+        perangkat: item.perangkat || "Saku Siswa (Sinkronisasi)"
+      });
+
+      if (res && (res.success || res.duplicate)) {
+        item.synced = true;
+        if (res.record) {
+          item.waktu = res.record.waktu || item.waktu;
+        } else if (res.existingRecord) {
+          item.waktu = res.existingRecord.waktu || item.waktu;
+        }
+        upsertLocalSholatRecord(item, studentKey);
+        syncedCount++;
+      }
+    } catch (e) {
+      // Tetap antre jika masih offline
+    }
+  }
+
+  renderSholatTab();
+  if (isManual) {
+    if (syncedCount > 0) {
+      showToast(`${syncedCount} absensi sholat berhasil dikirim ke Spreadsheet.`, "success");
+    } else {
+      showToast("Gagal mengirim ulang. Periksa koneksi internet Anda.", "error");
+    }
+  }
+}
+
+async function syncSholatHistory(isManual = false) {
+  const s = appState.activeStudent;
+  const cfg = getActiveSholatConfig();
+  const studentKey = getStudentAccountKey(s);
+  if (!s || !studentKey || !cfg.spreadsheetWebhookUrl) {
+    if (isManual && !cfg.spreadsheetWebhookUrl) {
+      showToast("URL Spreadsheet belum dikonfigurasi.", "info");
+    }
+    return;
+  }
+
+  const syncBtn = document.getElementById("btn-sync-sholat");
+  if (syncBtn) {
+    syncBtn.disabled = true;
+    syncBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Sinkron`;
+  }
+
+  try {
+    const url = buildGasGetUrl(cfg.spreadsheetWebhookUrl, {
+      action: "history",
+      nisn: studentKey,
+      appKey: cfg.appKey
+    });
+    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const data = await res.json();
+
+    if (data && data.success && Array.isArray(data.records)) {
+      const localRecords = getStudentSholatRecords(studentKey);
+      const pendingLocal = localRecords.filter(r => !r.synced);
+      const merged = [...data.records.map(r => ({ ...r, synced: true }))];
+
+      // Pertahankan item pending yang belum ada di server
+      pendingLocal.forEach(p => {
+        const existsOnServer = merged.some(m => m.tanggal === p.tanggal && m.sholat === p.sholat);
+        if (!existsOnServer) {
+          merged.push(p);
+        }
+      });
+
+      saveStudentSholatRecords(merged, studentKey);
+      renderSholatTab();
+      if (isManual) showToast("Riwayat absensi sholat diperbarui dari Spreadsheet.", "success");
+    } else if (isManual) {
+      showToast((data && data.error) || "Gagal mengambil riwayat dari Spreadsheet.", "error");
+    }
+  } catch (err) {
+    console.warn("syncSholatHistory error:", err);
+    if (isManual) showToast("Tidak dapat terhubung ke Spreadsheet saat ini.", "error");
+  } finally {
+    if (syncBtn) {
+      syncBtn.disabled = false;
+      syncBtn.innerHTML = `<i class="fas fa-rotate"></i> Sinkron`;
+    }
+  }
+}
+
+function buildGasGetUrl(baseUrl, params = {}) {
+  const url = new URL(baseUrl);
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      url.searchParams.set(k, String(v));
+    }
+  });
+  return url.toString();
+}
+
+function isValidAppsScriptUrl(url) {
+  return /^https:\/\/script\.google\.com\/(?:a\/)?macros\/(?:[^/]+\/)?s\/.+\/exec(?:\?.*)?$/i.test(String(url || "").trim());
+}
+// ========================================================
+// MODAL PENGATURAN & PANDUAN SPREADSHEET (MODE DEV/SETUP)
+// ========================================================
+function openSholatConfigModal() {
+  const cfg = getActiveSholatConfig();
+  if (cfg.isHardcodedOrServer) {
+    showToast("URL Spreadsheet sudah dikunci pada konfigurasi aplikasi.", "info");
+    return;
+  }
+  const inputEl = document.getElementById("input-sholat-gas-url");
+  const statusEl = document.getElementById("sholat-ping-status");
+  if (inputEl) inputEl.value = localStorage.getItem(SHOLAT_DEV_WEBHOOK_KEY) || "";
+  if (statusEl) statusEl.innerHTML = "";
+  const modal = document.getElementById("sholat-config-modal");
+  if (modal) modal.classList.add("active");
+}
+
+function closeSholatConfigModal(e) {
+  if (e && e.target && e.target.id !== "sholat-config-modal") return;
+  const modal = document.getElementById("sholat-config-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function openSholatGuideModal() {
+  const modal = document.getElementById("sholat-guide-modal");
+  if (modal) modal.classList.add("active");
+}
+
+function closeSholatGuideModal(e) {
+  if (e && e.target && e.target.id !== "sholat-guide-modal") return;
+  const modal = document.getElementById("sholat-guide-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+async function testSholatSpreadsheetConnection() {
+  const inputEl = document.getElementById("input-sholat-gas-url");
+  const statusEl = document.getElementById("sholat-ping-status");
+  const url = String(inputEl ? inputEl.value : "").trim();
+  const cfg = getActiveSholatConfig();
+
+  if (!isValidAppsScriptUrl(url)) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#dc2626;"><i class="fas fa-circle-exclamation"></i> Format URL harus Web App Google Apps Script berakhiran <code>/exec</code>.</span>`;
+    }
+    return;
+  }
+
+  if (statusEl) {
+    statusEl.innerHTML = `<span style="color:#0284c7;"><i class="fas fa-spinner fa-spin"></i> Menghubungi Google Spreadsheet...</span>`;
+  }
+
+  try {
+    const pingUrl = buildGasGetUrl(url, { action: "ping", appKey: cfg.appKey });
+    const res = await fetch(pingUrl, { method: "GET", redirect: "follow" });
+    const data = await res.json();
+    if (data && data.success) {
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color:#059669; font-weight:600;"><i class="fas fa-circle-check"></i> Terhubung ke Spreadsheet: ${sanitize(data.spreadsheetName || "Google Sheets")} (${sanitize(data.serverTime || "-")})</span>`;
+      }
+    } else if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#dc2626;"><i class="fas fa-circle-xmark"></i> ${sanitize((data && data.error) || "Koneksi ditolak oleh Apps Script.")}</span>`;
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#dc2626;"><i class="fas fa-circle-xmark"></i> Gagal terhubung. Pastikan deployment Apps Script diatur ke akses "Anyone / Siapa saja".</span>`;
+    }
+  }
+}
+
+function saveSholatDevWebhookUrl() {
+  const inputEl = document.getElementById("input-sholat-gas-url");
+  const url = String(inputEl ? inputEl.value : "").trim();
+  if (!isValidAppsScriptUrl(url)) {
+    showToast("Masukkan URL Web App Google Apps Script (/exec) yang valid.", "error");
+    return;
+  }
+  localStorage.setItem(SHOLAT_DEV_WEBHOOK_KEY, url);
+  closeSholatConfigModal();
+  renderSholatTab();
+  syncSholatHistory(false);
+  showToast("URL Spreadsheet disimpan untuk pengujian perangkat ini.", "success");
 }
