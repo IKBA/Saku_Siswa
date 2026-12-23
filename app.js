@@ -3165,8 +3165,9 @@ async function openSholatScannerModal() {
   renderMusholaLocationUI();
   document.getElementById("sholat-scanner-modal").classList.add("active");
 
-  checkMusholaLocationStatus(false);
+  // Mulai kamera dulu agar dialog izin kamera tidak bertabrakan dengan dialog izin lokasi
   await startSholatCamera();
+  checkMusholaLocationStatus(false);
 }
 
 function handleScannerBackdropClick(e) {
@@ -3252,8 +3253,7 @@ async function startWithHtml5Qrcode() {
       const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
       const size = Math.max(180, Math.min(280, Math.floor(minEdge * 0.72)));
       return { width: size, height: size };
-    },
-    aspectRatio: 1.0
+    }
   };
 
   let started = false;
@@ -3269,6 +3269,9 @@ async function startWithHtml5Qrcode() {
       started = true;
     } catch (envErr) {
       // Fallback jika facingMode environment gagal (misal webcam laptop)
+      if (html5Qr.isScanning) {
+        try { await html5Qr.stop(); } catch (_) {}
+      }
       const cams = await Html5Qrcode.getCameras();
       if (!cams || cams.length === 0) throw envErr;
       sholatScannerState.cameras = cams;
@@ -3279,14 +3282,33 @@ async function startWithHtml5Qrcode() {
   }
 
   if (started) {
-    // Deteksi kamera tambahan secara non-blocking untuk tombol ganti kamera
-    Html5Qrcode.getCameras().then(cams => {
-      if (Array.isArray(cams) && cams.length > 1) {
-        sholatScannerState.cameras = cams;
-        const switchBtn = document.getElementById("btn-switch-camera");
-        if (switchBtn) switchBtn.classList.remove("hidden");
-      }
-    }).catch(() => {});
+    const vid = qrEl ? qrEl.querySelector("video") : null;
+    if (vid) {
+      vid.setAttribute("playsinline", "true");
+      vid.setAttribute("muted", "true");
+      vid.muted = true;
+      vid.play().catch(() => {});
+    }
+
+    // Deteksi kamera tambahan secara pasif via enumerateDevices() — JANGAN panggil Html5Qrcode.getCameras()
+    // saat stream kamera aktif karena memanggil getUserMedia kedua yang mematikan kamera di Android WebView.
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === "function") {
+      navigator.mediaDevices.enumerateDevices().then(devices => {
+        const videoInputs = (devices || [])
+          .filter(d => d.kind === "videoinput" && d.deviceId)
+          .map((d, idx) => ({ id: d.deviceId, label: d.label || `Kamera ${idx + 1}` }));
+        if (videoInputs.length > 1) {
+          sholatScannerState.cameras = videoInputs;
+          const activeDeviceId = vid?.srcObject?.getVideoTracks?.()[0]?.getSettings?.()?.deviceId || "";
+          if (activeDeviceId) {
+            const matchedIdx = videoInputs.findIndex(c => c.id === activeDeviceId);
+            if (matchedIdx >= 0) sholatScannerState.cameraIndex = matchedIdx;
+          }
+          const switchBtn = document.getElementById("btn-switch-camera");
+          if (switchBtn) switchBtn.classList.remove("hidden");
+        }
+      }).catch(() => {});
+    }
 
     // Cek dukungan lampu flash / torch
     try {

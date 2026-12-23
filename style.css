@@ -2221,10 +2221,13 @@ body.has-admob-banner .mobile-bottom-nav {
 /* Scanner Modal */
 .scanner-modal-overlay {
   z-index: 1050;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .scanner-modal-box {
   max-width: 500px;
+  animation: none;
 }
 
 .scanner-modal-header {
@@ -2279,13 +2282,20 @@ body.has-admob-banner .mobile-bottom-nav {
 
 #sholat-qr-reader {
   width: 100%;
+  position: relative;
+}
+
+#sholat-qr-reader #qr-shaded-region {
+  display: none !important;
 }
 
 #sholat-qr-reader video {
   width: 100% !important;
-  height: auto !important;
+  height: 290px !important;
   object-fit: cover;
+  display: block;
   border-radius: var(--radius-md);
+  background: transparent;
 }
 
 .sholat-native-reader {

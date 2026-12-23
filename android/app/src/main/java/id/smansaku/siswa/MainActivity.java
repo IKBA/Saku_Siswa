@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
@@ -62,6 +63,10 @@ public class MainActivity extends BridgeActivity {
         );
 
         super.onCreate(savedInstanceState);
+
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().hide();
+        }
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new AndroidNativeBridge(), "AndroidNativeBridge");
@@ -329,6 +334,9 @@ public class MainActivity extends BridgeActivity {
 
     private void applyStatusBarIcons(final boolean darkIcons) {
         runOnUiThread(() -> {
+            getWindow().getDecorView().setBackgroundColor(
+                darkIcons ? Color.WHITE : Color.parseColor("#0f172a")
+            );
             WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
                 getWindow(),
                 getWindow().getDecorView()
