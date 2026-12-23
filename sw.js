@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saku-siswa-v11';
+const CACHE_NAME = 'saku-siswa-v12';
 const ASSETS = [
   './',
   './index.html',

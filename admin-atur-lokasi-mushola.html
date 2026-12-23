@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Atur Titik Lokasi Mushola - Admin Saku Siswa</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    .header-card {
+      background: linear-gradient(135deg, #0f172a 0%, #0369a1 100%);
+      color: #ffffff;
+      border-radius: 18px;
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 24px -6px rgba(2, 132, 199, 0.35);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .header-card h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.45rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-card p {
+      font-size: 0.88rem;
+      color: #e0f2fe;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+    }
+    .card h2 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.08rem;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #0f172a;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .card h2 i { color: #0284c7; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 600px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .form-group { margin-bottom: 14px; }
+    .form-group label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    .form-control {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.92rem;
+      color: #0f172a;
+      background: #f8fafc;
+    }
+    .form-control:focus {
+      outline: none;
+      border-color: #0284c7;
+      background: #ffffff;
+    }
+    .hint {
+      display: block;
+      font-size: 0.76rem;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: #0284c7; color: #ffffff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-success { background: #059669; color: #ffffff; }
+    .btn-success:hover { background: #047857; }
+    .btn-outline { background: #ffffff; color: #334155; border: 1.5px solid #cbd5e1; }
+    .btn-light { background: rgba(255,255,255,0.16); color: #ffffff; border: 1px solid rgba(255,255,255,0.3); }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .status-box {
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      margin-top: 12px;
+      display: none;
+    }
+    .status-box.show { display: block; }
+    .status-box.info { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+    .status-box.success { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .status-box.error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 10px;
+    }
+    pre.code-snippet {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-card">
+      <div class="header-top">
+        <h1><i class="fas fa-location-crosshairs"></i> Penentu Titik Area Mushola</h1>
+        <div class="btn-row">
+          <a href="admin-cetak-barcode-sholat.html" class="btn btn-light"><i class="fas fa-qrcode"></i> Cetak Barcode</a>
+          <a href="index.html" class="btn btn-light"><i class="fas fa-arrow-left"></i> Aplikasi</a>
+        </div>
+      </div>
+      <p>Gunakan halaman admin ini untuk menentukan titik GPS mushola dan radius area absensi (default 35 meter) agar siswa tidak bisa melakukan scan barcode dari luar area mushola.</p>
+    </div>
+
+    <div class="card">
+      <h2><i class="fas fa-table"></i> 1. Koneksi Google Spreadsheet</h2>
+      <div class="form-group">
+        <label for="gas-url">URL Web App Google Apps Script (/exec)</label>
+        <input type="url" id="gas-url" class="form-control" value="https://script.google.com/macros/s/AKfycbzE-pj7mUYQ_tsBKoBpM3Yzjq1pa7TR6qjkvqSzGK6V4wWsbH47C_fR7kOmo6T34ZFp/exec">
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="app-key">App Key (SHARED_APP_KEY)</label>
+          <input type="text" id="app-key" class="form-control" value="SAKU_SISWA_SHOLAT_2026">
+        </div>
+        <div class="form-group">
+          <label for="admin-pin">PIN Admin (ADMIN_SETUP_PIN di Code.gs)</label>
+          <input type="password" id="admin-pin" class="form-control" value="SMANSAKU2026" placeholder="Default: SMANSAKU2026">
+        </div>
+      </div>
+      <button type="button" class="btn btn-outline" onclick="loadCurrentConfigFromSheet()">
+        <i class="fas fa-cloud-arrow-down"></i> Muat Pengaturan Lokasi Saat Ini dari Spreadsheet
+      </button>
+      <div id="load-status" class="status-box"></div>
+    </div>
+
+    <div class="card">
+      <h2><i class="fas fa-mosque"></i> 2. Ambil / Masukkan Koordinat Titik Mushola</h2>
+
+      <div class="btn-row" style="margin-bottom: 14px;">
+        <button type="button" class="btn btn-primary" onclick="captureGpsNow()">
+          <i class="fas fa-crosshairs"></i> Ambil Titik GPS Saat Ini (Berdiri di Mushola)
+        </button>
+        <a id="btn-open-gmaps" href="#" target="_blank" rel="noopener" class="btn btn-outline" onclick="return openMapsPreview()">
+          <i class="fas fa-map-location-dot"></i> Cek Titik di Google Maps
+        </a>
+      </div>
+      <div id="gps-status" class="status-box"></div>
+
+      <div class="form-group" style="margin-top: 14px;">
+        <label for="gmaps-paste">Atau Tempel Link / Koordinat dari Google Maps</label>
+        <div class="btn-row">
+          <input type="text" id="gmaps-paste" class="form-control" style="flex:1;" placeholder="Contoh: -3.512345, 122.123456 atau https://maps.google.com/?q=...">
+          <button type="button" class="btn btn-outline" onclick="extractFromMapsInput()">
+            <i class="fas fa-wand-magic-sparkles"></i> Ekstrak
+          </button>
+        </div>
+        <small class="hint">Di Google Maps HP/Laptop, tekan tahan bangunan mushola lalu salin koordinat atau link bagikan.</small>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="input-lat">Latitude (Garis Lintang)</label>
+          <input type="text" id="input-lat" class="form-control" placeholder="-3.512345" oninput="updateSnippet()">
+        </div>
+        <div class="form-group">
+          <label for="input-lng">Longitude (Garis Bujur)</label>
+          <input type="text" id="input-lng" class="form-control" placeholder="122.123456" oninput="updateSnippet()">
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="input-radius">Radius Area Mushola (meter)</label>
+          <input type="number" id="input-radius" class="form-control" value="35" min="5" max="500" oninput="updateSnippet()">
+          <small class="hint">Disarankan 25–40 meter (mencakup ruang sholat &amp; teras depan pintu).</small>
+        </div>
+        <div class="form-group">
+          <label for="input-max-acc">Batas Toleransi Akurasi GPS (meter)</label>
+          <input type="number" id="input-max-acc" class="form-control" value="80" min="15" max="300" oninput="updateSnippet()">
+          <small class="hint">Menolak perkiraan lokasi berbasis BTS/IP yang melenceng jauh.</small>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="input-nama-lokasi">Nama Lokasi</label>
+        <input type="text" id="input-nama-lokasi" class="form-control" value="Mushola SMAN 1 Konawe Utara" oninput="updateSnippet()">
+      </div>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="chk-enforce-loc" checked onchange="updateSnippet()">
+        <span>Wajib berada dalam radius mushola saat scan barcode absen</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="chk-block-mock" checked onchange="updateSnippet()">
+        <span>Blokir aplikasi lokasi palsu (Fake GPS) di Android</span>
+      </label>
+
+      <div class="btn-row" style="margin-top: 16px;">
+        <button type="button" class="btn btn-success" onclick="saveLocationToSpreadsheet()">
+          <i class="fas fa-cloud-arrow-up"></i> Simpan Titik Mushola ke Google Spreadsheet
+        </button>
+      </div>
+      <div id="save-status" class="status-box"></div>
+    </div>
+
+    <div class="card">
+      <h2><i class="fas fa-code"></i> 3. Opsional: Salinan Konfigurasi Permanen untuk app.js</h2>
+      <p style="font-size:0.83rem; color:#475569; margin-bottom:10px;">
+        Setelah disimpan ke Google Spreadsheet pada langkah 2, semua aplikasi siswa otomatis menarik titik koordinat mushola dari Spreadsheet tanpa perlu build ulang APK. Jika Anda juga ingin menguncinya di <code>app.js</code> (<code>SHOLAT_CONFIG.musholaLocation</code>), gunakan nilai berikut:
+      </p>
+      <pre class="code-snippet" id="snippet-box"></pre>
+    </div>
+  </div>
+
+  <script>
+    function setStatus(id, type, msg) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = `status-box show ${type}`;
+      el.textContent = msg;
+    }
+
+    function parseCoord(val, min, max) {
+      const norm = String(val || "").trim().replace(",", ".");
+      if (!/^-?\d+(\.\d+)?$/.test(norm)) return null;
+      const num = parseFloat(norm);
+      return (!isNaN(num) && num >= min && num <= max) ? num : null;
+    }
+
+    function captureGpsNow() {
+      if (!navigator.geolocation) {
+        setStatus("gps-status", "error", "Browser ini tidak mendukung pengambilan GPS.");
+        return;
+      }
+      setStatus("gps-status", "info", "Mengambil sinyal GPS akurat... Berdirilah di depan pintu/area mushola selama beberapa detik.");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
+          const acc = Math.round(pos.coords.accuracy || 0);
+          document.getElementById("input-lat").value = lat;
+          document.getElementById("input-lng").value = lng;
+          updateSnippet();
+          if (acc > 35) {
+            setStatus("gps-status", "info", `Koordinat diperoleh (${lat}, ${lng}), namun akurasi saat ini ±${acc} m. Coba geser ke pintu/halaman terbuka lalu klik lagi agar akurasi lebih tajam.`);
+          } else {
+            setStatus("gps-status", "success", `Titik GPS akurat diperoleh: ${lat}, ${lng} (akurasi ±${acc} m). Klik "Simpan Titik Mushola ke Google Spreadsheet" di bawah.`);
+          }
+        },
+        (err) => {
+          setStatus("gps-status", "error", "Gagal mengambil GPS: " + (err.message || "Pastikan GPS aktif dan buka halaman ini lewat HTTPS/localhost."));
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
+    function extractFromMapsInput() {
+      const raw = document.getElementById("gmaps-paste").value.trim();
+      if (!raw) return;
+      const patterns = [
+        /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+        /[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+        /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+        /(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/
+      ];
+      for (const re of patterns) {
+        const m = raw.match(re);
+        if (m) {
+          const lat = parseCoord(m[1], -90, 90);
+          const lng = parseCoord(m[2], -180, 180);
+          if (lat !== null && lng !== null) {
+            document.getElementById("input-lat").value = lat.toFixed(6);
+            document.getElementById("input-lng").value = lng.toFixed(6);
+            updateSnippet();
+            setStatus("gps-status", "success", `Koordinat berhasil diekstrak: ${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+            return;
+          }
+        }
+      }
+      setStatus("gps-status", "error", "Tidak menemukan pasangan Latitude, Longitude pada teks tersebut.");
+    }
+
+    function openMapsPreview() {
+      const lat = parseCoord(document.getElementById("input-lat").value, -90, 90);
+      const lng = parseCoord(document.getElementById("input-lng").value, -180, 180);
+      if (lat === null || lng === null) {
+        setStatus("gps-status", "error", "Isi Latitude dan Longitude terlebih dahulu sebelum membuka peta.");
+        return false;
+      }
+      document.getElementById("btn-open-gmaps").href = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+      return true;
+    }
+
+    async function loadCurrentConfigFromSheet() {
+      const gasUrl = document.getElementById("gas-url").value.trim();
+      const appKey = document.getElementById("app-key").value.trim();
+      if (!gasUrl) {
+        setStatus("load-status", "error", "Masukkan URL Web App Apps Script.");
+        return;
+      }
+      setStatus("load-status", "info", "Memuat konfigurasi lokasi dari Spreadsheet...");
+      try {
+        const u = new URL(gasUrl);
+        u.searchParams.set("action", "location_config");
+        u.searchParams.set("appKey", appKey);
+        const res = await fetch(u.toString(), { method: "GET", redirect: "follow" });
+        const data = await res.json();
+        if (data && data.success && data.locationConfig) {
+          const c = data.locationConfig;
+          if (c.lat !== null && c.lng !== null) {
+            document.getElementById("input-lat").value = Number(c.lat).toFixed(6);
+            document.getElementById("input-lng").value = Number(c.lng).toFixed(6);
+          }
+          document.getElementById("input-radius").value = c.radiusMeters || 35;
+          document.getElementById("input-max-acc").value = c.maxAccuracyMeters || 80;
+          document.getElementById("input-nama-lokasi").value = c.namaLokasi || "Mushola SMAN 1 Konawe Utara";
+          document.getElementById("chk-enforce-loc").checked = c.enforceLocation !== false;
+          document.getElementById("chk-block-mock").checked = c.blockMockLocation !== false;
+          updateSnippet();
+          setStatus(
+            "load-status",
+            c.configured ? "success" : "info",
+            c.configured
+              ? `Titik lokasi aktif: ${c.lat}, ${c.lng} (radius ${c.radiusMeters} m).`
+              : "Spreadsheet terhubung, tetapi koordinat mushola belum diisi."
+          );
+        } else {
+          setStatus("load-status", "error", (data && data.error) || "Gagal membaca pengaturan dari Spreadsheet. Pastikan Code.gs terbaru sudah di-deploy.");
+        }
+      } catch (err) {
+        setStatus("load-status", "error", "Gagal menghubungi Spreadsheet: " + err.message);
+      }
+    }
+
+    async function saveLocationToSpreadsheet() {
+      const gasUrl = document.getElementById("gas-url").value.trim();
+      const appKey = document.getElementById("app-key").value.trim();
+      const adminPin = document.getElementById("admin-pin").value.trim();
+      const lat = parseCoord(document.getElementById("input-lat").value, -90, 90);
+      const lng = parseCoord(document.getElementById("input-lng").value, -180, 180);
+      const radiusMeters = parseInt(document.getElementById("input-radius").value, 10) || 35;
+      const maxAccuracyMeters = parseInt(document.getElementById("input-max-acc").value, 10) || 80;
+      const namaLokasi = document.getElementById("input-nama-lokasi").value.trim() || "Mushola SMAN 1 Konawe Utara";
+      const enforceLocation = document.getElementById("chk-enforce-loc").checked;
+      const blockMockLocation = document.getElementById("chk-block-mock").checked;
+
+      if (lat === null || lng === null || (lat === 0 && lng === 0)) {
+        setStatus("save-status", "error", "Masukkan Latitude dan Longitude mushola yang valid terlebih dahulu.");
+        return;
+      }
+
+      setStatus("save-status", "info", "Menyimpan titik lokasi mushola ke Spreadsheet...");
+      try {
+        const res = await fetch(gasUrl, {
+          method: "POST",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "set_mushola_location",
+            appKey,
+            adminPin,
+            namaLokasi,
+            lat,
+            lng,
+            radiusMeters,
+            maxAccuracyMeters,
+            enforceLocation,
+            blockMockLocation
+          })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          setStatus("save-status", "success", data.message || "Titik lokasi mushola berhasil disimpan ke Google Spreadsheet!");
+        } else {
+          setStatus("save-status", "error", (data && data.error) || "Gagal menyimpan lokasi mushola.");
+        }
+      } catch (err) {
+        setStatus("save-status", "error", "Gagal terhubung ke Apps Script: " + err.message);
+      }
+    }
+
+    function updateSnippet() {
+      const lat = parseCoord(document.getElementById("input-lat").value, -90, 90);
+      const lng = parseCoord(document.getElementById("input-lng").value, -180, 180);
+      const radiusMeters = parseInt(document.getElementById("input-radius").value, 10) || 35;
+      const maxAccuracyMeters = parseInt(document.getElementById("input-max-acc").value, 10) || 80;
+      const namaLokasi = document.getElementById("input-nama-lokasi").value.trim() || "Mushola SMAN 1 Konawe Utara";
+      const enforceLocation = document.getElementById("chk-enforce-loc").checked;
+      const blockMockLocation = document.getElementById("chk-block-mock").checked;
+
+      document.getElementById("snippet-box").textContent = JSON.stringify({
+        namaLokasi,
+        lat,
+        lng,
+        radiusMeters,
+        maxAccuracyMeters,
+        enforceLocation,
+        blockMockLocation
+      }, null, 2);
+    }
+
+    document.addEventListener("DOMContentLoaded", updateSnippet);
+  </script>
+</body>
+</html>

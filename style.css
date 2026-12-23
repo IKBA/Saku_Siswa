@@ -2464,3 +2464,105 @@ body.has-admob-banner .mobile-bottom-nav {
   background: #fef3c7;
   color: #b45309;
 }
+
+.sholat-mini-pill.inside {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.sholat-mini-pill.outside {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.sholat-location-box {
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--border-color);
+  background: #f8fafc;
+}
+
+.sholat-location-box.is-inside {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.sholat-location-box.is-outside {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.sholat-location-box.is-warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.sholat-location-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 210px;
+}
+
+.sholat-location-left i {
+  font-size: 1.25rem;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.sholat-location-box.is-inside .sholat-location-left i { color: #16a34a; }
+.sholat-location-box.is-outside .sholat-location-left i { color: #dc2626; }
+.sholat-location-box.is-warning .sholat-location-left i { color: #d97706; }
+
+.sholat-location-left strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text-main);
+}
+
+.sholat-location-left span {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.scanner-location-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 12px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.scanner-location-strip.is-inside {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.scanner-location-strip.is-outside {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+.scanner-location-strip.is-warning {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fde68a;
+}

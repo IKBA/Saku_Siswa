@@ -261,6 +261,9 @@
               <div class="sholat-mini-pill" id="beranda-ashar-pill">
                 <i class="fas fa-cloud-sun"></i> <span>Ashar: Belum</span>
               </div>
+              <div class="sholat-mini-pill" id="beranda-lokasi-pill">
+                <i class="fas fa-location-dot"></i> <span>Area: Cek GPS</span>
+              </div>
             </div>
 
             <div class="sholat-quick-actions">
@@ -456,6 +459,20 @@
                 <div class="prayer-status-value" id="sholat-status-ashar">Belum Absen</div>
                 <small class="prayer-subnote" id="sholat-note-ashar">Berjamaah di Mushola Sekolah</small>
               </div>
+            </div>
+
+            <!-- Status Verifikasi Area GPS Mushola -->
+            <div id="sholat-location-status-box" class="sholat-location-box is-checking">
+              <div class="sholat-location-left">
+                <i class="fas fa-location-dot" id="sholat-location-icon"></i>
+                <div>
+                  <strong id="sholat-location-title">Memeriksa Area Mushola...</strong>
+                  <span id="sholat-location-desc">Pastikan GPS aktif untuk verifikasi jarak (maks 35 m).</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-check-mushola-gps" onclick="checkMusholaLocationStatus(true)">
+                <i class="fas fa-crosshairs"></i> Cek GPS
+              </button>
             </div>
 
             <!-- Opsional: Pemilih sholat uji coba jika enforceTimeWindow = false -->
@@ -1132,6 +1149,11 @@
         <div class="scanner-session-strip">
           <span id="scanner-session-badge" class="sholat-session-badge">Mendeteksi Waktu Sholat...</span>
           <span id="scanner-clock-mini" class="scanner-clock-mini">00:00</span>
+        </div>
+
+        <div id="scanner-location-strip" class="scanner-location-strip is-checking">
+          <i class="fas fa-location-dot"></i>
+          <span id="scanner-location-text">Mengunci lokasi GPS area mushola...</span>
         </div>
 
         <!-- Area Kamera -->

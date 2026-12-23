@@ -255,7 +255,7 @@
         </div>
         <div class="meta-item">
           <strong>Pembaruan Terakhir</strong>
-          <span>22 Desember 2026</span>
+          <span>23 Desember 2026</span>
         </div>
       </div>
 
@@ -332,11 +332,17 @@
           maupun mengunggah gambar kamera ke server mana pun.
         </p>
 
-        <h3>f. Data Absensi Sholat Mushola</h3>
+        <h3>f. Izin Lokasi GPS &amp; Data Absensi Sholat Mushola</h3>
         <p>
-          Saat siswa berhasil memindai barcode mushola, aplikasi mengirimkan catatan kehadiran sholat (NISN, NIS, nama, kelas,
-          jenis sholat Dzuhur/Ashar, tanggal, dan waktu scan) ke layanan <strong>Google Spreadsheet</strong> resmi milik sekolah
-          untuk keperluan rekap pembinaan ibadah.
+          Saat siswa membuka fitur atau memindai barcode <strong>Absen Sholat Dzuhur &amp; Ashar</strong>, aplikasi meminta
+          izin <strong>Lokasi</strong> (<code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_COARSE_LOCATION</code>) secara
+          <em>on-demand</em> (hanya ketika fitur absen sholat digunakan, bukan di latar belakang) semata-mata untuk memverifikasi
+          bahwa siswa berada di dalam radius area mushola sekolah serta mencegah kecurangan atau pemakaian lokasi palsu.
+        </p>
+        <p>
+          Saat siswa berhasil memindai barcode di dalam area mushola, aplikasi mengirimkan catatan kehadiran sholat (NISN, NIS,
+          nama, kelas, jenis sholat Dzuhur/Ashar, tanggal, waktu scan, serta jarak/koordinat verifikasi saat absen) ke layanan
+          <strong>Google Spreadsheet</strong> resmi milik sekolah untuk keperluan rekap pembinaan ibadah.
         </p>
       </section>
 
@@ -344,7 +350,7 @@
         <h2>3. Data yang Tidak Kami Kumpulkan</h2>
         <p>Aplikasi Saku Siswa <strong>tidak</strong> meminta izin maupun mengumpulkan data berikut dari perangkat pengguna:</p>
         <ul>
-          <li>Lokasi presisi maupun perkiraan (GPS).</li>
+          <li>Pelacakan lokasi di latar belakang (<em>background location tracking</em>) di luar saat siswa melakukan absen sholat.</li>
           <li>Foto/galeri pribadi, tangkapan gambar kamera, atau rekaman mikrofon/suara.</li>
           <li>Daftar kontak telepon atau riwayat panggilan/SMS.</li>
           <li>Berkas pribadi atau data dari aplikasi lain di perangkat Anda.</li>

@@ -35,9 +35,20 @@ const SHOLAT_CONFIG = {
     universal: ["SAKU-SHOLAT-MUSHOLA", "SAKU_SHOLAT_MUSHOLA"],
     dzuhur:    ["SAKU-SHOLAT-DZUHUR", "SAKU-SHOLAT:DZUHUR", "SAKU_SHOLAT_DZUHUR"],
     ashar:     ["SAKU-SHOLAT-ASHAR", "SAKU-SHOLAT:ASHAR", "SAKU_SHOLAT_ASHAR"]
+  },
+  // Titik lokasi area mushola default (otomatis disinkronkan dari sheet Pengaturan_Mushola)
+  musholaLocation: {
+    namaLokasi: "Mushola SMAN 1 Konawe Utara",
+    lat: null,
+    lng: null,
+    radiusMeters: 35,
+    maxAccuracyMeters: 80,
+    enforceLocation: true,
+    blockMockLocation: true
   }
 };
 const SHOLAT_DEV_WEBHOOK_KEY = "saku_siswa_sholat_gas_url_dev";
+const SHOLAT_LOCATION_CACHE_KEY = "saku_siswa_mushola_location_config";
 
 // ========================================================
 // [SEC] SECURITY UTILITIES
@@ -2071,6 +2082,9 @@ function switchTab(tabId) {
 
   if (tabId === "sholat") {
     renderSholatTab();
+    if (!getActiveSholatConfig().musholaLocation.configured) {
+      syncSholatLocationConfig();
+    }
   }
 
   syncNativeBackInterceptor();
@@ -2373,6 +2387,59 @@ let sholatScannerState = {
   isProcessing: false
 };
 
+let sholatLocationState = {
+  config: null,
+  lastFix: null,
+  lastDistance: null,
+  lastStatus: "unknown", // unknown | checking | inside | outside | mock | error | unconfigured
+  lastMessage: ""
+};
+
+function parseGeoCoord(val, min, max) {
+  if (val === null || val === undefined || val === "") return null;
+  const norm = String(val).trim().replace(",", ".");
+  if (!/^-?\d+(\.\d+)?$/.test(norm)) return null;
+  const num = parseFloat(norm);
+  if (isNaN(num) || num < min || num > max) return null;
+  return num;
+}
+
+function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+function saveCachedMusholaLocationConfig(cfg) {
+  if (!cfg || typeof cfg !== "object") return;
+  sholatLocationState.config = cfg;
+  try {
+    localStorage.setItem(SHOLAT_LOCATION_CACHE_KEY, JSON.stringify(cfg));
+  } catch (e) {}
+}
+
+function getCachedMusholaLocationConfig() {
+  if (sholatLocationState.config) return sholatLocationState.config;
+  try {
+    const raw = localStorage.getItem(SHOLAT_LOCATION_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        sholatLocationState.config = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
 function getActiveSholatConfig() {
   const serverCfg = appState.schoolData?.sholatConfig || {};
   const hardcodedUrl = String(SHOLAT_CONFIG.spreadsheetWebhookUrl || "").trim();
@@ -2380,6 +2447,34 @@ function getActiveSholatConfig() {
   const devUrl = (!hardcodedUrl && !serverUrl)
     ? String(localStorage.getItem(SHOLAT_DEV_WEBHOOK_KEY) || "").trim()
     : "";
+
+  const cachedLoc = getCachedMusholaLocationConfig() || {};
+  const baseLoc = SHOLAT_CONFIG.musholaLocation || {};
+  const cachedLat = parseGeoCoord(cachedLoc.lat, -90, 90);
+  const cachedLng = parseGeoCoord(cachedLoc.lng, -180, 180);
+  const baseLat = parseGeoCoord(baseLoc.lat, -90, 90);
+  const baseLng = parseGeoCoord(baseLoc.lng, -180, 180);
+
+  const hasCachedCoords = cachedLat !== null && cachedLng !== null && !(cachedLat === 0 && cachedLng === 0);
+  const hasBaseCoords = baseLat !== null && baseLng !== null && !(baseLat === 0 && baseLng === 0);
+
+  const lat = hasCachedCoords ? cachedLat : (hasBaseCoords ? baseLat : null);
+  const lng = hasCachedCoords ? cachedLng : (hasBaseCoords ? baseLng : null);
+
+  const musholaLocation = {
+    configured: lat !== null && lng !== null,
+    namaLokasi: cachedLoc.namaLokasi || baseLoc.namaLokasi || "Mushola Sekolah",
+    lat,
+    lng,
+    radiusMeters: Number(cachedLoc.radiusMeters) || Number(baseLoc.radiusMeters) || 35,
+    maxAccuracyMeters: Number(cachedLoc.maxAccuracyMeters) || Number(baseLoc.maxAccuracyMeters) || 80,
+    enforceLocation: typeof cachedLoc.enforceLocation === "boolean"
+      ? cachedLoc.enforceLocation
+      : (baseLoc.enforceLocation !== false),
+    blockMockLocation: typeof cachedLoc.blockMockLocation === "boolean"
+      ? cachedLoc.blockMockLocation
+      : (baseLoc.blockMockLocation !== false)
+  };
 
   return {
     spreadsheetWebhookUrl: hardcodedUrl || serverUrl || devUrl,
@@ -2392,7 +2487,8 @@ function getActiveSholatConfig() {
       Dzuhur: serverCfg.dzuhurWindow || SHOLAT_CONFIG.windows.Dzuhur,
       Ashar: serverCfg.asharWindow || SHOLAT_CONFIG.windows.Ashar
     },
-    validBarcodes: SHOLAT_CONFIG.validBarcodes
+    validBarcodes: SHOLAT_CONFIG.validBarcodes,
+    musholaLocation
   };
 }
 
@@ -2589,6 +2685,88 @@ function renderBerandaSholatCard() {
       ? `<i class="fas fa-circle-check"></i> <span>Ashar: Hadir (${sanitize(asRec.waktu || "-")})</span>`
       : `<i class="fas fa-cloud-sun"></i> <span>Ashar: Belum</span>`;
   }
+
+  renderMusholaLocationUI();
+}
+
+function renderMusholaLocationUI() {
+  const cfg = getActiveSholatConfig();
+  const locCfg = cfg.musholaLocation;
+  const box = document.getElementById("sholat-location-status-box");
+  const titleEl = document.getElementById("sholat-location-title");
+  const descEl = document.getElementById("sholat-location-desc");
+  const strip = document.getElementById("scanner-location-strip");
+  const stripText = document.getElementById("scanner-location-text");
+  const berandaPill = document.getElementById("beranda-lokasi-pill");
+
+  let boxClass = "sholat-location-box";
+  let stripClass = "scanner-location-strip";
+  let pillClass = "sholat-mini-pill";
+  let title = "Area Mushola (Radius " + locCfg.radiusMeters + " m)";
+  let desc = "Tekan Cek GPS atau Scan Barcode untuk memeriksa jarak Anda dari mushola.";
+  let stripMsg = "Mengunci lokasi GPS area mushola...";
+  let pillHtml = `<i class="fas fa-location-dot"></i> <span>Area: Radius ${locCfg.radiusMeters} m</span>`;
+
+  if (!locCfg.enforceLocation) {
+    boxClass += " is-inside";
+    stripClass += " is-inside";
+    pillClass += " inside";
+    title = "Verifikasi GPS Area Mushola Nonaktif";
+    desc = "Mode bebas lokasi sedang aktif pada pengaturan sekolah.";
+    stripMsg = "Verifikasi area GPS nonaktif (Mode Pengujian)";
+    pillHtml = `<i class="fas fa-location-dot"></i> <span>Area: Bebas</span>`;
+  } else if (!locCfg.configured) {
+    boxClass += " is-warning";
+    stripClass += " is-warning";
+    title = "Titik Lokasi Mushola Belum Diatur";
+    desc = "Admin sekolah perlu menyimpan koordinat GPS mushola pada Google Spreadsheet (sheet Pengaturan_Mushola).";
+    stripMsg = "Titik koordinat mushola belum diatur Admin";
+    pillHtml = `<i class="fas fa-triangle-exclamation"></i> <span>Lokasi Belum Diatur</span>`;
+  } else if (sholatLocationState.lastStatus === "checking") {
+    title = "Mendeteksi Lokasi GPS Anda...";
+    desc = `Memastikan posisi berada dalam radius ${locCfg.radiusMeters} m dari ${locCfg.namaLokasi}.`;
+    stripMsg = "Mengambil sinyal GPS akurat area mushola...";
+  } else if (sholatLocationState.lastStatus === "inside") {
+    boxClass += " is-inside";
+    stripClass += " is-inside";
+    pillClass += " inside";
+    title = `Dalam Area Mushola (${sholatLocationState.lastDistance} m)`;
+    desc = `Siap absen! Jarak Anda ${sholatLocationState.lastDistance} m dari titik mushola (batas maks ${locCfg.radiusMeters} m).`;
+    stripMsg = `Dalam Area Mushola (${sholatLocationState.lastDistance} m / maks ${locCfg.radiusMeters} m)`;
+    pillHtml = `<i class="fas fa-location-dot"></i> <span>Dalam Area (${sholatLocationState.lastDistance} m)</span>`;
+  } else if (sholatLocationState.lastStatus === "outside") {
+    boxClass += " is-outside";
+    stripClass += " is-outside";
+    pillClass += " outside";
+    title = `Di Luar Area Mushola (${sholatLocationState.lastDistance} m)`;
+    desc = `Anda berada ${sholatLocationState.lastDistance} m dari titik mushola (batas maksimal ${locCfg.radiusMeters} m). Dekati area mushola untuk absen.`;
+    stripMsg = `Di Luar Area Mushola (${sholatLocationState.lastDistance} m / maks ${locCfg.radiusMeters} m)`;
+    pillHtml = `<i class="fas fa-location-dot"></i> <span>Di Luar Area (${sholatLocationState.lastDistance} m)</span>`;
+  } else if (sholatLocationState.lastStatus === "mock") {
+    boxClass += " is-outside";
+    stripClass += " is-outside";
+    pillClass += " outside";
+    title = "Fake GPS Terdeteksi";
+    desc = "Nonaktifkan aplikasi lokasi palsu (Fake GPS) di HP Anda untuk dapat melakukan absensi sholat.";
+    stripMsg = "Fake GPS terdeteksi — absen diblokir";
+    pillHtml = `<i class="fas fa-ban"></i> <span>Fake GPS Diblokir</span>`;
+  } else if (sholatLocationState.lastStatus === "error") {
+    boxClass += " is-warning";
+    stripClass += " is-warning";
+    title = "Lokasi GPS Belum Terbaca";
+    desc = sholatLocationState.lastMessage || "Aktifkan GPS Akurat dan izinkan akses lokasi.";
+    stripMsg = sholatLocationState.lastMessage || "Lokasi GPS belum terbaca";
+  }
+
+  if (box) box.className = boxClass;
+  if (titleEl) titleEl.textContent = title;
+  if (descEl) descEl.textContent = desc;
+  if (strip) strip.className = stripClass;
+  if (stripText) stripText.textContent = stripMsg;
+  if (berandaPill) {
+    berandaPill.className = pillClass;
+    berandaPill.innerHTML = pillHtml;
+  }
 }
 
 function renderSholatTab() {
@@ -2716,9 +2894,10 @@ function renderSholatHistory() {
       <tbody>
         ${list.map(r => {
           const isDzuhur = r.sholat === "Dzuhur";
+          const jarakInfo = r.jarakLabel && r.jarakLabel !== "-" ? `<br><small class="text-muted"><i class="fas fa-location-dot"></i> ${sanitize(r.jarakLabel)}</small>` : "";
           const syncHtml = r.synced
-            ? `<span class="sholat-sync-badge synced"><i class="fas fa-cloud-check"></i> Tersimpan</span>`
-            : `<span class="sholat-sync-badge pending"><i class="fas fa-clock"></i> Pending</span>`;
+            ? `<span class="sholat-sync-badge synced"><i class="fas fa-cloud-check"></i> Tersimpan</span>${jarakInfo}`
+            : `<span class="sholat-sync-badge pending"><i class="fas fa-clock"></i> Pending</span>${jarakInfo}`;
           return `
             <tr>
               <td>
@@ -2739,6 +2918,216 @@ function renderSholatHistory() {
       </tbody>
     </table>
   `;
+}
+
+// ========================================================
+// VERIFIKASI LOKASI GPS AREA MUSHOLA & ANTI FAKE GPS
+// ========================================================
+function requestCurrentPositionWithMockCheck() {
+  return new Promise((resolve) => {
+    if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.requestCurrentLocation === "function") {
+      const cbName = "__sakuLocCb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        delete window[cbName];
+        resolve({
+          success: false,
+          code: "TIMEOUT",
+          error: "Waktu permintaan lokasi GPS habis. Pastikan GPS aktif dan coba lagi."
+        });
+      }, 15000);
+
+      window[cbName] = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete window[cbName];
+        resolve(res || { success: false, code: "LOCATION_ERROR", error: "Respons lokasi kosong." });
+      };
+
+      try {
+        window.AndroidNativeBridge.requestCurrentLocation(cbName);
+      } catch (e) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          delete window[cbName];
+          resolve({ success: false, code: "LOCATION_ERROR", error: "Gagal memanggil sensor GPS perangkat." });
+        }
+      }
+      return;
+    }
+
+    if (!window.isSecureContext) {
+      resolve({
+        success: false,
+        code: "INSECURE_CONTEXT",
+        error: "Akses GPS memerlukan HTTPS atau dibuka dari aplikasi Android Saku Siswa."
+      });
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      resolve({
+        success: false,
+        code: "UNSUPPORTED",
+        error: "Perangkat atau browser ini tidak mendukung layanan GPS."
+      });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          success: true,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy || 999),
+          isMock: false,
+          provider: "web-gps",
+          timestamp: pos.timestamp || Date.now()
+        });
+      },
+      (err) => {
+        let code = "LOCATION_ERROR";
+        let error = "Gagal mendapatkan lokasi GPS perangkat.";
+        if (err && err.code === 1) {
+          code = "PERMISSION_DENIED";
+          error = "Izin lokasi ditolak. Aktifkan izin Lokasi pada browser atau pengaturan HP Anda.";
+        } else if (err && err.code === 2) {
+          code = "POSITION_UNAVAILABLE";
+          error = "Sinyal lokasi GPS tidak tersedia. Pastikan GPS HP Anda aktif.";
+        } else if (err && err.code === 3) {
+          code = "TIMEOUT";
+          error = "Waktu pembacaan GPS habis. Pastikan berada di dekat pintu/area terbuka mushola.";
+        }
+        resolve({ success: false, code, error });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  });
+}
+
+async function syncSholatLocationConfig() {
+  const cfg = getActiveSholatConfig();
+  if (!cfg.spreadsheetWebhookUrl) return cfg.musholaLocation;
+  try {
+    const url = buildGasGetUrl(cfg.spreadsheetWebhookUrl, {
+      action: "location_config",
+      appKey: cfg.appKey
+    });
+    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const data = await res.json();
+    if (data && data.success && data.locationConfig) {
+      saveCachedMusholaLocationConfig(data.locationConfig);
+      renderMusholaLocationUI();
+      return data.locationConfig;
+    }
+  } catch (e) {}
+  return getActiveSholatConfig().musholaLocation;
+}
+
+async function checkMusholaLocationStatus(isManual = false) {
+  let locCfg = getActiveSholatConfig().musholaLocation;
+  if (!locCfg.configured) {
+    await syncSholatLocationConfig();
+    locCfg = getActiveSholatConfig().musholaLocation;
+  }
+
+  if (!locCfg.enforceLocation) {
+    sholatLocationState.lastStatus = "inside";
+    renderMusholaLocationUI();
+    return { allowed: true, enforceLocation: false };
+  }
+
+  if (!locCfg.configured) {
+    sholatLocationState.lastStatus = "unconfigured";
+    renderMusholaLocationUI();
+    if (isManual) showToast("Titik koordinat mushola belum diatur Admin.", "warning");
+    return {
+      allowed: false,
+      code: "MUSHOLA_NOT_CONFIGURED",
+      title: "Titik Lokasi Mushola Belum Diatur",
+      message: "Admin sekolah belum menentukan koordinat GPS area mushola pada Google Spreadsheet."
+    };
+  }
+
+  sholatLocationState.lastStatus = "checking";
+  renderMusholaLocationUI();
+
+  const fix = await requestCurrentPositionWithMockCheck();
+  if (!fix || !fix.success) {
+    sholatLocationState.lastStatus = "error";
+    sholatLocationState.lastMessage = fix?.error || "Lokasi GPS tidak tersedia.";
+    sholatLocationState.lastFix = null;
+    renderMusholaLocationUI();
+    if (isManual) showToast(sholatLocationState.lastMessage, "error");
+    return {
+      allowed: false,
+      code: fix?.code || "LOCATION_ERROR",
+      title: "Lokasi GPS Diperlukan",
+      message: sholatLocationState.lastMessage
+    };
+  }
+
+  fix.capturedAt = Date.now();
+  sholatLocationState.lastFix = fix;
+
+  if (locCfg.blockMockLocation && fix.isMock) {
+    sholatLocationState.lastStatus = "mock";
+    renderMusholaLocationUI();
+    if (isManual) showToast("Fake GPS terdeteksi!", "error");
+    return {
+      allowed: false,
+      code: "MOCK_LOCATION_DETECTED",
+      title: "Fake GPS Terdeteksi",
+      message: "Aplikasi lokasi palsu (Fake GPS) terdeteksi aktif. Nonaktifkan Fake GPS untuk bisa melakukan absensi sholat."
+    };
+  }
+
+  const acc = Math.round(fix.accuracy || 0);
+  if (acc > locCfg.maxAccuracyMeters) {
+    sholatLocationState.lastStatus = "error";
+    sholatLocationState.lastMessage = `Akurasi GPS terlalu rendah (±${acc} m, batas maks ±${locCfg.maxAccuracyMeters} m).`;
+    renderMusholaLocationUI();
+    if (isManual) showToast(sholatLocationState.lastMessage, "warning");
+    return {
+      allowed: false,
+      code: "LOW_GPS_ACCURACY",
+      title: "Sinyal GPS Kurang Akurat",
+      message: `Akurasi lokasi perangkat saat ini ±${acc} m (maksimal ±${locCfg.maxAccuracyMeters} m). Aktifkan Lokasi Akurat (GPS) dan coba lagi di area mushola.`
+    };
+  }
+
+  const dist = calculateDistanceMeters(fix.lat, fix.lng, locCfg.lat, locCfg.lng);
+  sholatLocationState.lastDistance = dist;
+
+  if (dist > locCfg.radiusMeters) {
+    sholatLocationState.lastStatus = "outside";
+    renderMusholaLocationUI();
+    if (isManual) showToast(`Anda berada di luar area mushola (${dist} m).`, "error");
+    return {
+      allowed: false,
+      code: "OUTSIDE_MUSHOLA_AREA",
+      distanceMeters: dist,
+      radiusMeters: locCfg.radiusMeters,
+      fix,
+      title: "Di Luar Area Mushola",
+      message: `Jarak Anda saat ini ${dist} meter dari titik mushola (batas maksimal ${locCfg.radiusMeters} meter). Silakan scan langsung di area mushola.`
+    };
+  }
+
+  sholatLocationState.lastStatus = "inside";
+  renderMusholaLocationUI();
+  if (isManual) showToast(`Dalam area mushola (${dist} m dari titik pusat). Siap absen!`, "success");
+  return {
+    allowed: true,
+    distanceMeters: dist,
+    radiusMeters: locCfg.radiusMeters,
+    fix
+  };
 }
 
 // ========================================================
@@ -2770,9 +3159,13 @@ async function openSholatScannerModal() {
     statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
   }
 
+  sholatLocationState.lastFix = null;
+  sholatLocationState.lastStatus = "checking";
   updateSholatClockUI();
+  renderMusholaLocationUI();
   document.getElementById("sholat-scanner-modal").classList.add("active");
 
+  checkMusholaLocationStatus(false);
   await startSholatCamera();
 }
 
@@ -3168,6 +3561,49 @@ async function onBarcodeDetected(decodedText) {
     return;
   }
 
+  // Verifikasi titik lokasi GPS area mushola (wajib berada dalam radius mushola)
+  let verifiedFix = null;
+  let verifiedDistance = null;
+  const locCfg = getActiveSholatConfig().musholaLocation;
+
+  if (locCfg.enforceLocation) {
+    const cachedFix = sholatLocationState.lastFix;
+    const isFreshFix = cachedFix && cachedFix.success && (Date.now() - (cachedFix.capturedAt || 0) <= 25000);
+    let locCheck;
+
+    if (isFreshFix && locCfg.configured && !(locCfg.blockMockLocation && cachedFix.isMock)) {
+      const dist = calculateDistanceMeters(cachedFix.lat, cachedFix.lng, locCfg.lat, locCfg.lng);
+      const acc = Math.round(cachedFix.accuracy || 0);
+      if (acc <= locCfg.maxAccuracyMeters && dist <= locCfg.radiusMeters) {
+        locCheck = { allowed: true, distanceMeters: dist, radiusMeters: locCfg.radiusMeters, fix: cachedFix };
+      } else {
+        showScannerProcessingState("Memverifikasi ulang lokasi GPS area mushola...");
+        locCheck = await checkMusholaLocationStatus(false);
+      }
+    } else {
+      showScannerProcessingState("Memverifikasi lokasi GPS area mushola...");
+      locCheck = await checkMusholaLocationStatus(false);
+    }
+
+    if (!locCheck || !locCheck.allowed) {
+      playScanBeep(false);
+      const errDetails = [{ label: "Area Mushola", value: locCfg.namaLokasi || "-" }];
+      if (typeof locCheck?.distanceMeters === "number") {
+        errDetails.push({ label: "Jarak Anda", value: `${locCheck.distanceMeters} m (Maks ${locCfg.radiusMeters} m)` });
+      }
+      showScannerResult({
+        type: "error",
+        title: locCheck?.title || "Di Luar Area Mushola",
+        message: locCheck?.message || "Anda harus berada di area mushola untuk melakukan absensi sholat.",
+        details: errDetails
+      });
+      return;
+    }
+
+    verifiedFix = locCheck.fix;
+    verifiedDistance = locCheck.distanceMeters;
+  }
+
   // Kirim ke Google Spreadsheet
   showScannerProcessingState(`Menyimpan absensi Sholat ${sholat} ke Spreadsheet...`);
 
@@ -3183,6 +3619,11 @@ async function onBarcodeDetected(decodedText) {
     hari: hari,
     waktu: timeHMS,
     kodeBarcode: cleanCode,
+    lat: verifiedFix ? verifiedFix.lat : null,
+    lng: verifiedFix ? verifiedFix.lng : null,
+    accuracy: verifiedFix ? verifiedFix.accuracy : null,
+    isMock: verifiedFix ? Boolean(verifiedFix.isMock) : false,
+    distanceMeters: verifiedDistance,
     perangkat: window.Capacitor?.isNativePlatform?.() ? "Android App (Saku Siswa)" : "Web / PWA (Saku Siswa)"
   };
 
@@ -3208,18 +3649,25 @@ async function onBarcodeDetected(decodedText) {
       upsertLocalSholatRecord(savedRecord);
       renderSholatTab();
 
+      const detailRows = [
+        { label: "Nama Siswa", value: savedRecord.nama || s.nama },
+        { label: "Kelas", value: savedRecord.kelas || k.nama },
+        { label: "Sholat", value: savedRecord.sholat },
+        { label: "Tanggal", value: `${savedRecord.hari || hari}, ${formatDateIndo(savedRecord.tanggal)}` },
+        { label: "Waktu Scan", value: savedRecord.waktu || timeHMS }
+      ];
+      if (savedRecord.jarakLabel && savedRecord.jarakLabel !== "-") {
+        detailRows.push({ label: "Jarak Mushola", value: savedRecord.jarakLabel });
+      } else if (verifiedDistance !== null) {
+        detailRows.push({ label: "Jarak Mushola", value: `${verifiedDistance} m` });
+      }
+      detailRows.push({ label: "Spreadsheet", value: "Tersimpan" });
+
       showScannerResult({
         type: "success",
         title: `Absen Sholat ${savedRecord.sholat} Berhasil!`,
         message: "Kehadiran Anda telah dicatat dan tersimpan otomatis di Google Spreadsheet sekolah.",
-        details: [
-          { label: "Nama Siswa", value: savedRecord.nama || s.nama },
-          { label: "Kelas", value: savedRecord.kelas || k.nama },
-          { label: "Sholat", value: savedRecord.sholat },
-          { label: "Tanggal", value: `${savedRecord.hari || hari}, ${formatDateIndo(savedRecord.tanggal)}` },
-          { label: "Waktu Scan", value: savedRecord.waktu || timeHMS },
-          { label: "Spreadsheet", value: "Tersimpan" }
-        ]
+        details: detailRows
       });
       return;
     }
@@ -3274,6 +3722,11 @@ async function onBarcodeDetected(decodedText) {
       kelas: payload.kelas,
       status: "Hadir",
       kodeBarcode: cleanCode,
+      lat: payload.lat,
+      lng: payload.lng,
+      accuracy: payload.accuracy,
+      isMock: payload.isMock,
+      jarakLabel: verifiedDistance !== null ? `${verifiedDistance} m` : "-",
       perangkat: payload.perangkat,
       synced: false
     };
@@ -3434,6 +3887,10 @@ async function retryPendingSholatSync(isManual = false) {
         hari: item.hari,
         waktu: item.waktu,
         kodeBarcode: item.kodeBarcode || "SAKU-SHOLAT-MUSHOLA",
+        lat: item.lat ?? null,
+        lng: item.lng ?? null,
+        accuracy: item.accuracy ?? null,
+        isMock: Boolean(item.isMock),
         perangkat: item.perangkat || "Saku Siswa (Sinkronisasi)"
       });
 
@@ -3441,11 +3898,18 @@ async function retryPendingSholatSync(isManual = false) {
         item.synced = true;
         if (res.record) {
           item.waktu = res.record.waktu || item.waktu;
+          item.jarakLabel = res.record.jarakLabel || item.jarakLabel;
         } else if (res.existingRecord) {
           item.waktu = res.existingRecord.waktu || item.waktu;
         }
         upsertLocalSholatRecord(item, studentKey);
         syncedCount++;
+      } else if (res && res.success === false && res.code) {
+        const updatedList = getStudentSholatRecords(studentKey).filter(
+          r => !(r.tanggal === item.tanggal && r.sholat === item.sholat && !r.synced)
+        );
+        saveStudentSholatRecords(updatedList, studentKey);
+        if (isManual) showToast(res.error || "Data absen tertunda ditolak oleh server.", "error");
       }
     } catch (e) {
       // Tetap antre jika masih offline
@@ -3487,6 +3951,10 @@ async function syncSholatHistory(isManual = false) {
     });
     const res = await fetch(url, { method: "GET", redirect: "follow" });
     const data = await res.json();
+
+    if (data && data.locationConfig) {
+      saveCachedMusholaLocationConfig(data.locationConfig);
+    }
 
     if (data && data.success && Array.isArray(data.records)) {
       const localRecords = getStudentSholatRecords(studentKey);

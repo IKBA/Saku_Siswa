@@ -48,6 +48,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <!-- Izin Lokasi GPS untuk Verifikasi Area Mushola saat Absensi Sholat -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Google Play Services Advertising ID permission (Wajib untuk AdMob di Android 13+) -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 </manifest>

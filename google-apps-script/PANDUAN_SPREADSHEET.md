@@ -62,7 +62,19 @@ Jika `spreadsheetWebhookUrl` di `app.js` masih kosong (`""`), halaman **Absen Sh
 
 ---
 
-## 5. Cetak Barcode Printout untuk Pintu Mushola
+## 5. Atur Titik Lokasi Area Mushola (Anti-Curang GPS Geofencing)
+
+Agar siswa **wajib berada di area mushola** (radius default **35 meter**) dan tidak bisa scan dari rumah/luar mushola:
+
+1. Setelah memperbarui `Code.gs` (dan klik **Terapkan -> Kelola deployment -> Edit -> Versi baru -> Terapkan**), jalankan fungsi `setupSpreadsheet` sekali agar muncul sheet **`Pengaturan_Mushola`**.
+2. Untuk menentukan titik koordinat mushola:
+   - **Cara Paling Mudah:** Buka [admin-atur-lokasi-mushola.html](../admin-atur-lokasi-mushola.html) saat berada di depan pintu mushola (atau tempel tautan/koordinat Google Maps), isi PIN Admin (`ADMIN_SETUP_PIN` di `Code.gs`, bawaan: `SMANSAKU2026`), lalu klik **Simpan Titik Mushola ke Spreadsheet**.
+   - **Atau Manual di Google Sheets:** Buka tab **`Pengaturan_Mushola`**, isi kolom Nilai pada baris `LATITUDE` dan `LONGITUDE` (gunakan tanda titik `.`, mis. `-3.456789`).
+3. Semua aplikasi siswa otomatis mengambil titik koordinat tersebut dari Spreadsheet sehingga **tidak perlu build ulang APK** saat titik/radius mushola disesuaikan.
+
+---
+
+## 6. Cetak Barcode Printout untuk Pintu Mushola
 
 1. Buka file `admin-cetak-barcode-sholat.html` di browser (atau akses `http://localhost:8081/admin-cetak-barcode-sholat.html` saat menjalankan `npm run dev`).
 2. Pilih mode poster yang diinginkan:
