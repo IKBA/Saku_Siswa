@@ -255,7 +255,7 @@ function doPost(e) {
       const radiusMeters = isNaN(radiusRaw) ? 35 : Math.min(500, Math.max(5, radiusRaw));
       const accRaw = parseInt(payload.maxAccuracyMeters, 10);
       const maxAccuracyMeters = isNaN(accRaw) ? 80 : Math.min(300, Math.max(15, accRaw));
-      const namaLokasi = String(payload.namaLokasi || CONFIG.MUSHOLA.namaLokasi).trim() || CONFIG.MUSHOLA.namaLokasi;
+      const namaLokasi = sanitizeSheetCell_(String(payload.namaLokasi || CONFIG.MUSHOLA.namaLokasi).trim()) || CONFIG.MUSHOLA.namaLokasi;
       const enforceLocation = payload.enforceLocation !== false;
       const blockMockLocation = payload.blockMockLocation !== false;
 
@@ -285,10 +285,10 @@ function doPost(e) {
     // --------------------------------------------------------
     const nisn = normalizeId_(payload.nisn || "");
     const nis = normalizeId_(payload.nis || "");
-    const nama = String(payload.nama || "").trim();
-    const kelas = String(payload.kelas || "-").trim();
+    const nama = sanitizeSheetCell_(String(payload.nama || "").trim());
+    const kelas = sanitizeSheetCell_(String(payload.kelas || "-").trim());
     const kodeBarcode = String(payload.kodeBarcode || "").trim().toUpperCase();
-    const perangkat = String(payload.perangkat || "Aplikasi Saku Siswa").trim();
+    const perangkat = sanitizeSheetCell_(String(payload.perangkat || "Aplikasi Saku Siswa").trim());
 
     if (!nisn || !nama) {
       return jsonResponse_({ success: false, error: "Data siswa (NISN dan Nama) tidak lengkap." });
@@ -338,7 +338,15 @@ function doPost(e) {
         });
       }
 
-      if (!isNaN(accuracy) && accuracy > locCfg.maxAccuracyMeters) {
+      if (isNaN(accuracy) || accuracy < 0) {
+        return jsonResponse_({
+          success: false,
+          code: "LOW_GPS_ACCURACY",
+          error: "Nilai akurasi GPS tidak valid. Aktifkan Lokasi Akurat (GPS) dan coba lagi."
+        });
+      }
+
+      if (accuracy > locCfg.maxAccuracyMeters) {
         return jsonResponse_({
           success: false,
           code: "LOW_GPS_ACCURACY",
@@ -448,7 +456,10 @@ function doPost(e) {
     }
 
     // 7. Tambahkan baris baru (pertahankan format teks agar angka 0 di depan NISN tidak hilang)
-    const nextNo = lastRow >= 2 ? lastRow : 1;
+    const prevLastNo = lastRow >= 2
+      ? (parseInt(sheet.getRange(lastRow, 1).getValue(), 10) || (lastRow - 1))
+      : 0;
+    const nextNo = Math.max(lastRow >= 2 ? lastRow : 1, prevLastNo + 1);
     const newRowIndex = lastRow + 1;
     const jarakText = distanceMeters !== null ? (distanceMeters + " m") : "-";
     const rowData = [
@@ -775,7 +786,10 @@ function upsertRekapSiswa_(rekapSheet, entry) {
     rekapSheet.getRange(foundRow, 10).setValue(entry.sholat);
   } else {
     const newRow = lastRow + 1;
-    const no = lastRow >= 2 ? lastRow : 1;
+    const prevRekapNo = lastRow >= 2
+      ? (parseInt(rekapSheet.getRange(lastRow, 1).getValue(), 10) || (lastRow - 1))
+      : 0;
+    const no = Math.max(lastRow >= 2 ? lastRow : 1, prevRekapNo + 1);
     const dz = entry.sholat === "Dzuhur" ? 1 : 0;
     const as = entry.sholat === "Ashar" ? 1 : 0;
 
@@ -821,6 +835,12 @@ function isTimeInRange_(hhmm, start, end) {
   };
   const current = toMin(hhmm);
   return current >= toMin(start) && current <= toMin(end);
+}
+
+function sanitizeSheetCell_(val) {
+  const s = String(val || "").trim();
+  if (!s) return "";
+  return /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
 }
 
 function normalizeId_(val) {

@@ -135,14 +135,12 @@ public class MainActivity extends BridgeActivity {
                 return;
             }
 
-            // Cek jika GPS provider memiliki mock location aktif baru-baru ini
-            try {
-                Location lastGps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                if (lastGps != null && isLocationMock(lastGps) && (System.currentTimeMillis() - lastGps.getTime()) < 120000L) {
-                    deliverLocationSuccess(callbackName, lastGps, true, "gps-mock-check");
-                    return;
-                }
-            } catch (Exception ignored) {}
+            // Cek jika provider lokasi memiliki mock location aktif baru-baru ini
+            Location recentMock = findRecentMockLocation(lm);
+            if (recentMock != null) {
+                deliverLocationSuccess(callbackName, recentMock, true, "mock-provider-check");
+                return;
+            }
 
             String provider = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
@@ -178,8 +176,9 @@ public class MainActivity extends BridgeActivity {
                     cancellationSignal.cancel();
                 } catch (Exception ignored) {}
 
-                if (allowFallback && LocationManager.GPS_PROVIDER.equals(chosenProvider) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    fetchFreshLocationWithProvider(callbackName, lm, LocationManager.NETWORK_PROVIDER, 5000L);
+                String fallbackProvider = allowFallback ? resolveFallbackProvider(lm, chosenProvider) : null;
+                if (fallbackProvider != null) {
+                    fetchFreshLocationWithProvider(callbackName, lm, fallbackProvider, 5000L);
                 } else {
                     deliverLocationError(
                         callbackName,
@@ -204,8 +203,9 @@ public class MainActivity extends BridgeActivity {
                     mainHandler.removeCallbacks(timeoutTask);
 
                     if (location == null) {
-                        if (allowFallback && LocationManager.GPS_PROVIDER.equals(chosenProvider) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                            fetchFreshLocationWithProvider(callbackName, lm, LocationManager.NETWORK_PROVIDER, 5000L);
+                        String fallbackProvider = allowFallback ? resolveFallbackProvider(lm, chosenProvider) : null;
+                        if (fallbackProvider != null) {
+                            fetchFreshLocationWithProvider(callbackName, lm, fallbackProvider, 5000L);
                         } else {
                             deliverLocationError(
                                 callbackName,
@@ -284,6 +284,35 @@ public class MainActivity extends BridgeActivity {
                 deliverLocationSuccess(callbackName, location, isLocationMock(location), provider);
             }
         );
+    }
+
+    @SuppressLint("MissingPermission")
+    private Location findRecentMockLocation(LocationManager lm) {
+        String[] providers = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            ? new String[] { LocationManager.GPS_PROVIDER, LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER }
+            : new String[] { LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER };
+        long now = System.currentTimeMillis();
+        for (String p : providers) {
+            try {
+                Location loc = lm.getLastKnownLocation(p);
+                if (loc != null && isLocationMock(loc) && (now - loc.getTime()) < 120000L) {
+                    return loc;
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private String resolveFallbackProvider(LocationManager lm, String primaryProvider) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocationManager.FUSED_PROVIDER.equals(primaryProvider)) {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) return LocationManager.GPS_PROVIDER;
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) return LocationManager.NETWORK_PROVIDER;
+        } else if (LocationManager.GPS_PROVIDER.equals(primaryProvider)) {
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) return LocationManager.NETWORK_PROVIDER;
+        } else if (LocationManager.NETWORK_PROVIDER.equals(primaryProvider)) {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) return LocationManager.GPS_PROVIDER;
+        }
+        return null;
     }
 
     @SuppressWarnings("deprecation")

@@ -518,6 +518,8 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
 }
 
 .student-avatar-circle {
@@ -532,6 +534,11 @@ body {
   font-weight: 700;
   font-family: var(--font-display);
   font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.student-info-top {
+  min-width: 0;
 }
 
 .student-info-top h2 {
@@ -539,6 +546,9 @@ body {
   font-weight: 700;
   color: var(--text-main);
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .badge-class {
@@ -555,6 +565,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -796,6 +807,12 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.card-student-details > div {
+  min-width: 0;
 }
 
 .card-photo-box {
@@ -1078,7 +1095,7 @@ body {
 /* Grades Grid Layout */
 .grades-grid-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
 }
 
@@ -1141,7 +1158,7 @@ body {
 /* Weekly Schedule Grid */
 .schedule-days-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 16px;
 }
 
@@ -1165,7 +1182,7 @@ body {
 /* Profile Tab */
 .profile-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 20px;
 }
 
@@ -1254,6 +1271,13 @@ body.has-admob-banner .mobile-bottom-nav {
   color: var(--primary);
 }
 
+@media (max-width: 390px) {
+  .bottom-nav-item {
+    font-size: 0.6rem;
+    padding: 4px 1px;
+  }
+}
+
 /* Modals */
 .modal-overlay {
   position: fixed;
@@ -1264,7 +1288,7 @@ body.has-admob-banner .mobile-bottom-nav {
   display: none;
   align-items: center;
   justify-content: center;
-  padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+  padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--admob-banner-height, 0px) + var(--safe-bottom));
 }
 
 .modal-overlay.active {

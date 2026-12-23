@@ -248,6 +248,20 @@ document.addEventListener("visibilitychange", () => {
     if (appState.activeStudent) {
       startSholatClock();
       retryPendingSholatSync(false);
+
+      const scannerModal = document.getElementById("sholat-scanner-modal");
+      const resultEl = document.getElementById("sholat-scan-result");
+      const isScannerWaiting = Boolean(
+        scannerModal &&
+        scannerModal.classList.contains("active") &&
+        resultEl &&
+        resultEl.classList.contains("hidden") &&
+        !sholatScannerState.isProcessing
+      );
+      if (isScannerWaiting) {
+        startSholatCamera();
+        checkMusholaLocationStatus(false);
+      }
     }
   } else {
     // Matikan kamera pemindai & hentikan timer jam saat aplikasi masuk background
@@ -429,6 +443,23 @@ function saveLocalDbData(data) {
 // ========================================================
 let isBackgroundSyncRunning = false;
 
+async function postEdgeJson(payload, timeoutMs = 15000) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller ? controller.signal : undefined
+    });
+    const result = await res.json();
+    return { ok: res.ok, status: res.status, result };
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+}
+
 async function checkCloudUpdatesInBackground() {
   if (isBackgroundSyncRunning || appState.isDemo || !appState.activeStudent) return;
   isBackgroundSyncRunning = true;
@@ -464,16 +495,11 @@ async function fetchCloudSchoolData(forceCloud = false) {
   const studentKey = getStudentAccountKey(appState.activeStudent);
   if (appState.activeStudent && studentKey) {
     try {
-      const res = await fetch(EDGE_FUNCTION_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "sync",
-          nisn: studentKey,
-          studentId: appState.activeStudent.id
-        })
+      const { result } = await postEdgeJson({
+        action: "sync",
+        nisn: studentKey,
+        studentId: appState.activeStudent.id
       });
-      const result = await res.json();
       if (result && result.success && result.schoolData) {
         appState.schoolData = normalizeSchoolData(result.schoolData);
         await saveLocalDbData(appState.schoolData);
@@ -534,19 +560,18 @@ function getStudentCredential(nisn) {
   return map[key] || null;
 }
 
-function setStudentCredential(nisn, newPassword) {
+async function setStudentCredential(nisn, newPassword) {
   if (!nisn || !newPassword) return false;
   const map = getStoredCredentialsMap();
   const key = String(nisn).trim();
   // [SEC-FIX] Simpan hash SHA-256, bukan plaintext
-  hashPassword(newPassword).then(hashed => {
-    map[key] = {
-      passwordHash: hashed,
-      hasChanged: true,
-      updatedAt: new Date().toISOString()
-    };
-    saveStoredCredentialsMap(map);
-  });
+  const hashed = await hashPassword(newPassword);
+  map[key] = {
+    passwordHash: hashed,
+    hasChanged: true,
+    updatedAt: new Date().toISOString()
+  };
+  saveStoredCredentialsMap(map);
   return true;
 }
 
@@ -628,20 +653,14 @@ async function handleStudentLogin(e) {
   showLoading("Memverifikasi kredensial ke Server Cloud...");
 
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "login",
-        nisn: rawNisn,
-        password: rawPassword
-      })
+    const { ok, result } = await postEdgeJson({
+      action: "login",
+      nisn: rawNisn,
+      password: rawPassword
     });
-
-    const result = await res.json();
     hideLoading();
 
-    if (!res.ok || !result.success) {
+    if (!ok || !result.success) {
       showToast(result.error || "Gagal masuk. Periksa nomor NISN dan kata sandi Anda.", "error");
       if (pwdInputEl) {
         pwdInputEl.focus();
@@ -761,25 +780,20 @@ async function handleSuggestPasswordSubmit(e) {
 
   showLoading("Menyimpan kata sandi baru ke Server Cloud...");
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "change_password",
-        nisn: studentKey,
-        oldPassword: studentKey, // password awal bawaan NISN/NIS
-        newPassword: newPwd
-      })
+    const { ok, result } = await postEdgeJson({
+      action: "change_password",
+      nisn: studentKey,
+      oldPassword: studentKey, // password awal bawaan NISN/NIS
+      newPassword: newPwd
     });
-    const result = await res.json();
     hideLoading();
 
-    if (!res.ok || !result.success) {
+    if (!ok || !result.success) {
       showToast(result.error || "Gagal memperbarui sandi.", "error");
       return;
     }
 
-    setStudentCredential(studentKey, newPwd);
+    await setStudentCredential(studentKey, newPwd);
     updateStoredSessionPasswordState(false);
 
     const modal = document.getElementById("suggest-password-modal");
@@ -809,7 +823,12 @@ function openChangePasswordModal() {
   if (modal) modal.classList.add("active");
 }
 
+function shouldCloseModalOnEvent(e) {
+  return !e || !e.currentTarget || e.target === e.currentTarget;
+}
+
 function closeChangePasswordModal(e) {
+  if (!shouldCloseModalOnEvent(e)) return;
   const modal = document.getElementById("change-password-modal");
   if (modal) modal.classList.remove("active");
 }
@@ -845,25 +864,20 @@ async function handleChangePasswordSubmit(e) {
 
   showLoading("Memverifikasi dan menyimpan kata sandi baru...");
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "change_password",
-        nisn: studentKey,
-        oldPassword: oldPwd,
-        newPassword: newPwd
-      })
+    const { ok, result } = await postEdgeJson({
+      action: "change_password",
+      nisn: studentKey,
+      oldPassword: oldPwd,
+      newPassword: newPwd
     });
-    const result = await res.json();
     hideLoading();
 
-    if (!res.ok || !result.success) {
+    if (!ok || !result.success) {
       showToast(result.error || "Gagal memperbarui kata sandi.", "error");
       return;
     }
 
-    setStudentCredential(studentKey, newPwd);
+    await setStudentCredential(studentKey, newPwd);
     updateStoredSessionPasswordState(false);
     closeChangePasswordModal();
     showToast("Kata sandi akun Anda berhasil diperbarui di Cloud!", "success");
@@ -882,19 +896,14 @@ async function resetCurrentStudentPassword() {
   if (confirm(`Apakah Anda yakin ingin mengembalikan kata sandi akun ${currentStudent.nama} ke nomor bawaan (${studentKey})?`)) {
     showLoading("Mereset kata sandi di Server Cloud...");
     try {
-      const res = await fetch(EDGE_FUNCTION_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "reset_password",
-          nisn: studentKey,
-          namaLengkap: currentStudent.nama
-        })
+      const { ok, result } = await postEdgeJson({
+        action: "reset_password",
+        nisn: studentKey,
+        namaLengkap: currentStudent.nama
       });
-      const result = await res.json();
       hideLoading();
 
-      if (!res.ok || !result.success) {
+      if (!ok || !result.success) {
         showToast(result.error || "Gagal mereset kata sandi.", "error");
         return;
       }
@@ -923,6 +932,7 @@ function openResetPasswordModal() {
 }
 
 function closeResetPasswordModal(e) {
+  if (!shouldCloseModalOnEvent(e)) return;
   const modal = document.getElementById("reset-password-modal");
   if (modal) modal.classList.remove("active");
 }
@@ -942,19 +952,14 @@ async function handleResetPasswordSubmit(e) {
 
   showLoading("Memverifikasi data siswa ke Server Cloud...");
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "reset_password",
-        nisn: rawNisn,
-        namaLengkap: rawName
-      })
+    const { ok, result } = await postEdgeJson({
+      action: "reset_password",
+      nisn: rawNisn,
+      namaLengkap: rawName
     });
-    const result = await res.json();
     hideLoading();
 
-    if (!res.ok || !result.success) {
+    if (!ok || !result.success) {
       showToast(result.error || "Kombinasi NISN dan Nama Siswa tidak cocok di database sekolah.", "error");
       return;
     }
@@ -1013,6 +1018,7 @@ function showStudentSelectionModal(candidates, schoolData) {
 }
 
 function closeStudentSelectModal(e) {
+  if (!shouldCloseModalOnEvent(e)) return;
   const modal = document.getElementById("student-select-modal");
   if (modal) modal.classList.remove("active");
 }
@@ -1041,16 +1047,11 @@ async function restoreSavedSession() {
       const sessKey = String(sess.nisn || sess.nis || "").trim();
       if ((!schoolData || !Array.isArray(schoolData.siswa) || schoolData.siswa.length === 0) && sess.studentId && sessKey) {
         try {
-          const res = await fetch(EDGE_FUNCTION_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "sync",
-              nisn: sessKey,
-              studentId: sess.studentId
-            })
+          const { result } = await postEdgeJson({
+            action: "sync",
+            nisn: sessKey,
+            studentId: sess.studentId
           });
-          const result = await res.json();
           if (result && result.success && result.schoolData) {
             schoolData = normalizeSchoolData(result.schoolData);
             appState.schoolData = schoolData;
@@ -1093,11 +1094,17 @@ function logoutStudent() {
   if (confirm("Apakah Anda yakin ingin keluar dari portal siswa?")) {
     stopSholatScanner();
     stopSholatClock();
+    const scannerModal = document.getElementById("sholat-scanner-modal");
+    if (scannerModal) scannerModal.classList.remove("active");
+    sholatLocationState.lastFix = null;
+    sholatLocationState.lastDistance = null;
+    sholatLocationState.lastStatus = "unknown";
+    sholatLocationState.lastMessage = "";
     localStorage.removeItem(SESSION_KEY);
     appState.activeStudent = null;
     appState.activeClass = null;
     appState.hasDefaultPassword = null;
-    appState.activeTab = "beranda";
+    switchTab("beranda");
 
     document.getElementById("main-view").classList.remove("active");
     document.getElementById("login-view").classList.add("active");
@@ -1131,16 +1138,11 @@ async function syncDataLive(isManual = false) {
   if (isManual) showLoading("Memperbarui data terbaru dari Cloud SMAN Saku...");
 
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "sync",
-        nisn: studentKey,
-        studentId: s.id
-      })
+    const { result } = await postEdgeJson({
+      action: "sync",
+      nisn: studentKey,
+      studentId: s.id
     });
-    const result = await res.json();
 
     if (btnSyncIcon) btnSyncIcon.classList.remove("fa-spin");
     if (isManual) hideLoading();
@@ -1515,7 +1517,8 @@ function openGradeModal(mapel) {
   document.getElementById("grade-detail-modal").classList.add("active");
 }
 
-function closeGradeModal() {
+function closeGradeModal(e) {
+  if (!shouldCloseModalOnEvent(e)) return;
   document.getElementById("grade-detail-modal").classList.remove("active");
 }
 
@@ -2082,7 +2085,8 @@ function switchTab(tabId) {
 
   if (tabId === "sholat") {
     renderSholatTab();
-    if (!getActiveSholatConfig().musholaLocation.configured) {
+    const cfgStale = (Date.now() - (sholatLocationState.lastConfigSyncAt || 0)) > 60000;
+    if (!getActiveSholatConfig().musholaLocation.configured || cfgStale) {
       syncSholatLocationConfig();
     }
   }
@@ -2096,7 +2100,8 @@ function openHelpModal() {
   document.getElementById("help-modal").classList.add("active");
 }
 
-function closeHelpModal() {
+function closeHelpModal(e) {
+  if (!shouldCloseModalOnEvent(e)) return;
   document.getElementById("help-modal").classList.remove("active");
 }
 
@@ -2251,7 +2256,8 @@ async function checkAppUpdate(isManual = false) {
     if (info && info.currentVersionName) {
       const verEl = document.getElementById("prof-app-version");
       const sideVerEl = document.getElementById("sidebar-app-version");
-      if (verEl) verEl.innerHTML = `v${info.currentVersionName} <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>`;
+      const safeVer = sanitize(info.currentVersionName);
+      if (verEl) verEl.innerHTML = `v${safeVer} <span class="badge-pwd-default" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;"><i class="fab fa-google-play"></i> Play Store</span>`;
       if (sideVerEl) sideVerEl.textContent = `Saku Siswa v${info.currentVersionName}`;
     }
 
@@ -2384,7 +2390,8 @@ let sholatScannerState = {
   cameraIndex: 0,
   torchOn: false,
   isStarting: false,
-  isProcessing: false
+  isProcessing: false,
+  sessionToken: 0
 };
 
 let sholatLocationState = {
@@ -2392,8 +2399,11 @@ let sholatLocationState = {
   lastFix: null,
   lastDistance: null,
   lastStatus: "unknown", // unknown | checking | inside | outside | mock | error | unconfigured
-  lastMessage: ""
+  lastMessage: "",
+  lastConfigSyncAt: 0
 };
+
+let isRetryingPendingSholat = false;
 
 function parseGeoCoord(val, min, max) {
   if (val === null || val === undefined || val === "") return null;
@@ -3021,6 +3031,7 @@ async function syncSholatLocationConfig() {
     const res = await fetch(url, { method: "GET", redirect: "follow" });
     const data = await res.json();
     if (data && data.success && data.locationConfig) {
+      sholatLocationState.lastConfigSyncAt = Date.now();
       saveCachedMusholaLocationConfig(data.locationConfig);
       renderMusholaLocationUI();
       return data.locationConfig;
@@ -3031,7 +3042,8 @@ async function syncSholatLocationConfig() {
 
 async function checkMusholaLocationStatus(isManual = false) {
   let locCfg = getActiveSholatConfig().musholaLocation;
-  if (!locCfg.configured) {
+  const cfgAgeMs = Date.now() - (sholatLocationState.lastConfigSyncAt || 0);
+  if (!locCfg.configured || isManual || cfgAgeMs > 60000) {
     await syncSholatLocationConfig();
     locCfg = getActiveSholatConfig().musholaLocation;
   }
@@ -3198,6 +3210,7 @@ async function startSholatCamera() {
   }
 
   await stopSholatScanner();
+  const token = ++sholatScannerState.sessionToken;
 
   if (!window.isSecureContext) {
     sholatScannerState.isStarting = false;
@@ -3213,25 +3226,29 @@ async function startSholatCamera() {
 
   try {
     if (typeof Html5Qrcode !== "undefined") {
-      await startWithHtml5Qrcode();
+      await startWithHtml5Qrcode(token);
     } else if ("BarcodeDetector" in window) {
-      await startWithNativeBarcodeDetector();
+      await startWithNativeBarcodeDetector(token);
     } else {
       throw new Error("SCANNER_UNAVAILABLE");
     }
 
-    if (statusEl) {
+    if (token === sholatScannerState.sessionToken && statusEl) {
       statusEl.innerHTML = `<i class="fas fa-bullseye text-success"></i> Arahkan kamera ke barcode printout di pintu mushola`;
     }
   } catch (err) {
-    console.warn("startSholatCamera error:", err);
-    setScannerErrorUI(translateCameraError(err));
+    if (token === sholatScannerState.sessionToken) {
+      console.warn("startSholatCamera error:", err);
+      setScannerErrorUI(translateCameraError(err));
+    }
   } finally {
-    sholatScannerState.isStarting = false;
+    if (token === sholatScannerState.sessionToken) {
+      sholatScannerState.isStarting = false;
+    }
   }
 }
 
-async function startWithHtml5Qrcode() {
+async function startWithHtml5Qrcode(token) {
   const qrEl = document.getElementById("sholat-qr-reader");
   const nativeEl = document.getElementById("sholat-native-reader");
   if (nativeEl) nativeEl.classList.add("hidden");
@@ -3263,22 +3280,36 @@ async function startWithHtml5Qrcode() {
     started = true;
   }
 
-  if (!started) {
+  if (!started && token === sholatScannerState.sessionToken) {
     try {
       await html5Qr.start({ facingMode: "environment" }, scanConfig, onBarcodeDetected, () => {});
       started = true;
     } catch (envErr) {
+      if (token !== sholatScannerState.sessionToken) {
+        if (html5Qr.isScanning) try { await html5Qr.stop(); qrEl && (qrEl.innerHTML = ""); } catch (_) {}
+        return;
+      }
       // Fallback jika facingMode environment gagal (misal webcam laptop)
       if (html5Qr.isScanning) {
         try { await html5Qr.stop(); } catch (_) {}
       }
       const cams = await Html5Qrcode.getCameras();
       if (!cams || cams.length === 0) throw envErr;
+      if (token !== sholatScannerState.sessionToken) return;
       sholatScannerState.cameras = cams;
       sholatScannerState.cameraIndex = 0;
       await html5Qr.start(cams[0].id, scanConfig, onBarcodeDetected, () => {});
       started = true;
     }
+  }
+
+  if (token !== sholatScannerState.sessionToken) {
+    try {
+      if (html5Qr.isScanning) await html5Qr.stop();
+      html5Qr.clear();
+    } catch (_) {}
+    if (sholatScannerState.html5Qr === html5Qr) sholatScannerState.html5Qr = null;
+    return;
   }
 
   if (started) {
@@ -3294,6 +3325,7 @@ async function startWithHtml5Qrcode() {
     // saat stream kamera aktif karena memanggil getUserMedia kedua yang mematikan kamera di Android WebView.
     if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === "function") {
       navigator.mediaDevices.enumerateDevices().then(devices => {
+        if (token !== sholatScannerState.sessionToken) return;
         const videoInputs = (devices || [])
           .filter(d => d.kind === "videoinput" && d.deviceId)
           .map((d, idx) => ({ id: d.deviceId, label: d.label || `Kamera ${idx + 1}` }));
@@ -3321,7 +3353,7 @@ async function startWithHtml5Qrcode() {
   }
 }
 
-async function startWithNativeBarcodeDetector() {
+async function startWithNativeBarcodeDetector(token) {
   const qrEl = document.getElementById("sholat-qr-reader");
   const nativeEl = document.getElementById("sholat-native-reader");
   const video = document.getElementById("sholat-native-video");
@@ -3332,6 +3364,10 @@ async function startWithNativeBarcodeDetector() {
     video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
     audio: false
   });
+  if (token !== sholatScannerState.sessionToken) {
+    try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    return;
+  }
   sholatScannerState.nativeStream = stream;
   sholatScannerState.mode = "native";
   video.srcObject = stream;
@@ -3343,7 +3379,7 @@ async function startWithNativeBarcodeDetector() {
 
   let lastDetectAt = 0;
   const loop = async (ts) => {
-    if (sholatScannerState.mode !== "native" || sholatScannerState.isProcessing) return;
+    if (token !== sholatScannerState.sessionToken || sholatScannerState.mode !== "native" || sholatScannerState.isProcessing) return;
     if (ts - lastDetectAt > 120 && video.readyState >= 2) {
       lastDetectAt = ts;
       try {
@@ -3360,6 +3396,8 @@ async function startWithNativeBarcodeDetector() {
 }
 
 async function stopSholatScanner() {
+  sholatScannerState.sessionToken++;
+  sholatScannerState.isStarting = false;
   if (sholatScannerState.nativeRafId) {
     cancelAnimationFrame(sholatScannerState.nativeRafId);
     sholatScannerState.nativeRafId = null;
@@ -3468,10 +3506,15 @@ function playScanBeep(isSuccess = true) {
 async function onBarcodeDetected(decodedText) {
   if (sholatScannerState.isProcessing) return;
   sholatScannerState.isProcessing = true;
+  const scannerModalActive = () => Boolean(document.getElementById("sholat-scanner-modal")?.classList.contains("active"));
 
   // Beri jeda 1 tick agar callback internal html5-qrcode selesai sebelum stop()
   await new Promise(resolve => setTimeout(resolve, 0));
   await stopSholatScanner();
+  if (!scannerModalActive()) {
+    sholatScannerState.isProcessing = false;
+    return;
+  }
 
   const s = appState.activeStudent;
   const k = appState.activeClass || { nama: "-" };
@@ -3607,6 +3650,11 @@ async function onBarcodeDetected(decodedText) {
       locCheck = await checkMusholaLocationStatus(false);
     }
 
+    if (!scannerModalActive()) {
+      sholatScannerState.isProcessing = false;
+      return;
+    }
+
     if (!locCheck || !locCheck.allowed) {
       playScanBeep(false);
       const errDetails = [{ label: "Area Mushola", value: locCfg.namaLokasi || "-" }];
@@ -3653,7 +3701,6 @@ async function onBarcodeDetected(decodedText) {
     const response = await postSholatToSpreadsheet(cfg.spreadsheetWebhookUrl, payload);
 
     if (response && response.success) {
-      playScanBeep(true);
       const savedRecord = response.record || {
         tanggal: todayStr,
         hari: hari,
@@ -3670,6 +3717,12 @@ async function onBarcodeDetected(decodedText) {
       savedRecord.synced = true;
       upsertLocalSholatRecord(savedRecord);
       renderSholatTab();
+
+      if (!scannerModalActive()) {
+        showToast(`Absen Sholat ${savedRecord.sholat} tersimpan ke Spreadsheet.`, "success");
+        return;
+      }
+      playScanBeep(true);
 
       const detailRows = [
         { label: "Nama Siswa", value: savedRecord.nama || s.nama },
@@ -3695,7 +3748,6 @@ async function onBarcodeDetected(decodedText) {
     }
 
     if (response && response.duplicate) {
-      playScanBeep(false);
       if (response.existingRecord) {
         upsertLocalSholatRecord({
           tanggal: response.existingRecord.tanggal || todayStr,
@@ -3707,6 +3759,8 @@ async function onBarcodeDetected(decodedText) {
         });
         renderSholatTab();
       }
+      if (!scannerModalActive()) return;
+      playScanBeep(false);
       showScannerResult({
         type: "warning",
         title: `Sudah Absen Sholat ${sholat}`,
@@ -3719,6 +3773,7 @@ async function onBarcodeDetected(decodedText) {
       return;
     }
 
+    if (!scannerModalActive()) return;
     playScanBeep(false);
     showScannerResult({
       type: "error",
@@ -3731,7 +3786,6 @@ async function onBarcodeDetected(decodedText) {
     });
   } catch (networkErr) {
     console.warn("postSholatToSpreadsheet network error:", networkErr);
-    playScanBeep(true);
     // Simpan sementara di antrean offline perangkat agar tetap tersinkron saat internet kembali stabil
     const pendingRecord = {
       tanggal: todayStr,
@@ -3755,6 +3809,11 @@ async function onBarcodeDetected(decodedText) {
     upsertLocalSholatRecord(pendingRecord);
     renderSholatTab();
 
+    if (!scannerModalActive()) {
+      showToast(`Absen Sholat ${sholat} disimpan di perangkat (menunggu internet).`, "warning");
+      return;
+    }
+    playScanBeep(true);
     showScannerResult({
       type: "warning",
       title: `Absen Sholat ${sholat} Tersimpan Sementara`,
@@ -3771,7 +3830,7 @@ async function onBarcodeDetected(decodedText) {
 
 async function postSholatToSpreadsheet(webhookUrl, payload) {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 25000) : null;
   try {
     // Gunakan text/plain agar Google Apps Script Web App tidak memicu preflight OPTIONS CORS
     const res = await fetch(webhookUrl, {
@@ -3881,6 +3940,7 @@ async function retryOpenSholatScanner() {
 }
 
 async function retryPendingSholatSync(isManual = false) {
+  if (isRetryingPendingSholat) return;
   const s = appState.activeStudent;
   const k = appState.activeClass || { nama: "-" };
   const cfg = getActiveSholatConfig();
@@ -3894,55 +3954,64 @@ async function retryPendingSholatSync(isManual = false) {
     return;
   }
 
+  isRetryingPendingSholat = true;
   let syncedCount = 0;
-  for (const item of pending) {
-    try {
-      const res = await postSholatToSpreadsheet(cfg.spreadsheetWebhookUrl, {
-        action: "absen_sholat",
-        appKey: cfg.appKey,
-        nisn: item.nisn || studentKey,
-        nis: item.nis || String(s.nis || "-").trim(),
-        nama: item.nama || String(s.nama || "").trim(),
-        kelas: item.kelas || String(k.nama || "-").trim(),
-        sholat: item.sholat,
-        tanggal: item.tanggal,
-        hari: item.hari,
-        waktu: item.waktu,
-        kodeBarcode: item.kodeBarcode || "SAKU-SHOLAT-MUSHOLA",
-        lat: item.lat ?? null,
-        lng: item.lng ?? null,
-        accuracy: item.accuracy ?? null,
-        isMock: Boolean(item.isMock),
-        perangkat: item.perangkat || "Saku Siswa (Sinkronisasi)"
-      });
+  let rejectedErrorMsg = "";
+  try {
+    for (const item of pending) {
+      try {
+        const res = await postSholatToSpreadsheet(cfg.spreadsheetWebhookUrl, {
+          action: "absen_sholat",
+          appKey: cfg.appKey,
+          nisn: item.nisn || studentKey,
+          nis: item.nis || String(s.nis || "-").trim(),
+          nama: item.nama || String(s.nama || "").trim(),
+          kelas: item.kelas || String(k.nama || "-").trim(),
+          sholat: item.sholat,
+          tanggal: item.tanggal,
+          hari: item.hari,
+          waktu: item.waktu,
+          kodeBarcode: item.kodeBarcode || "SAKU-SHOLAT-MUSHOLA",
+          lat: item.lat ?? null,
+          lng: item.lng ?? null,
+          accuracy: item.accuracy ?? null,
+          isMock: Boolean(item.isMock),
+          perangkat: item.perangkat || "Saku Siswa (Sinkronisasi)"
+        });
 
-      if (res && (res.success || res.duplicate)) {
-        item.synced = true;
-        if (res.record) {
-          item.waktu = res.record.waktu || item.waktu;
-          item.jarakLabel = res.record.jarakLabel || item.jarakLabel;
-        } else if (res.existingRecord) {
-          item.waktu = res.existingRecord.waktu || item.waktu;
+        if (res && (res.success || res.duplicate)) {
+          item.synced = true;
+          if (res.record) {
+            item.waktu = res.record.waktu || item.waktu;
+            item.jarakLabel = res.record.jarakLabel || item.jarakLabel;
+          } else if (res.existingRecord) {
+            item.waktu = res.existingRecord.waktu || item.waktu;
+          }
+          upsertLocalSholatRecord(item, studentKey);
+          syncedCount++;
+        } else if (res && res.success === false && res.code) {
+          const updatedList = getStudentSholatRecords(studentKey).filter(
+            r => !(r.tanggal === item.tanggal && r.sholat === item.sholat && !r.synced)
+          );
+          saveStudentSholatRecords(updatedList, studentKey);
+          rejectedErrorMsg = res.error || "Data absen tertunda ditolak oleh server.";
         }
-        upsertLocalSholatRecord(item, studentKey);
-        syncedCount++;
-      } else if (res && res.success === false && res.code) {
-        const updatedList = getStudentSholatRecords(studentKey).filter(
-          r => !(r.tanggal === item.tanggal && r.sholat === item.sholat && !r.synced)
-        );
-        saveStudentSholatRecords(updatedList, studentKey);
-        if (isManual) showToast(res.error || "Data absen tertunda ditolak oleh server.", "error");
+      } catch (e) {
+        // Tetap antre jika masih offline
       }
-    } catch (e) {
-      // Tetap antre jika masih offline
     }
+  } finally {
+    isRetryingPendingSholat = false;
   }
 
   renderSholatTab();
+  if (rejectedErrorMsg) {
+    showToast(rejectedErrorMsg, "warning");
+  }
   if (isManual) {
     if (syncedCount > 0) {
       showToast(`${syncedCount} absensi sholat berhasil dikirim ke Spreadsheet.`, "success");
-    } else {
+    } else if (!rejectedErrorMsg) {
       showToast("Gagal mengirim ulang. Periksa koneksi internet Anda.", "error");
     }
   }
