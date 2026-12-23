@@ -254,13 +254,11 @@ document.addEventListener("visibilitychange", () => {
       const isScannerWaiting = Boolean(
         scannerModal &&
         scannerModal.classList.contains("active") &&
-        resultEl &&
-        resultEl.classList.contains("hidden") &&
-        !sholatScannerState.isProcessing
+        !sholatScannerState.isProcessing &&
+        (sholatScannerState.blockedByLocation || (resultEl && resultEl.classList.contains("hidden")))
       );
       if (isScannerWaiting) {
-        startSholatCamera();
-        checkMusholaLocationStatus(false);
+        verifyLocationAndStartScanner();
       }
     }
   } else {
@@ -2391,6 +2389,9 @@ let sholatScannerState = {
   torchOn: false,
   isStarting: false,
   isProcessing: false,
+  blockedByLocation: false,
+  locationGuardTimer: null,
+  modalToken: 0,
   sessionToken: 0
 };
 
@@ -3023,12 +3024,18 @@ function requestCurrentPositionWithMockCheck() {
 async function syncSholatLocationConfig() {
   const cfg = getActiveSholatConfig();
   if (!cfg.spreadsheetWebhookUrl) return cfg.musholaLocation;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), 5000) : null;
   try {
     const url = buildGasGetUrl(cfg.spreadsheetWebhookUrl, {
       action: "location_config",
       appKey: cfg.appKey
     });
-    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const res = await fetch(url, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller ? controller.signal : undefined
+    });
     const data = await res.json();
     if (data && data.success && data.locationConfig) {
       sholatLocationState.lastConfigSyncAt = Date.now();
@@ -3036,11 +3043,14 @@ async function syncSholatLocationConfig() {
       renderMusholaLocationUI();
       return data.locationConfig;
     }
-  } catch (e) {}
+  } catch (e) {} finally {
+    if (timerId) clearTimeout(timerId);
+  }
   return getActiveSholatConfig().musholaLocation;
 }
 
-async function checkMusholaLocationStatus(isManual = false) {
+async function checkMusholaLocationStatus(isManual = false, options = {}) {
+  const silentChecking = Boolean(options && options.silentChecking);
   let locCfg = getActiveSholatConfig().musholaLocation;
   const cfgAgeMs = Date.now() - (sholatLocationState.lastConfigSyncAt || 0);
   if (!locCfg.configured || isManual || cfgAgeMs > 60000) {
@@ -3066,8 +3076,10 @@ async function checkMusholaLocationStatus(isManual = false) {
     };
   }
 
-  sholatLocationState.lastStatus = "checking";
-  renderMusholaLocationUI();
+  if (!silentChecking) {
+    sholatLocationState.lastStatus = "checking";
+    renderMusholaLocationUI();
+  }
 
   const fix = await requestCurrentPositionWithMockCheck();
   if (!fix || !fix.success) {
@@ -3108,6 +3120,7 @@ async function checkMusholaLocationStatus(isManual = false) {
     return {
       allowed: false,
       code: "LOW_GPS_ACCURACY",
+      accuracyMeters: acc,
       title: "Sinyal GPS Kurang Akurat",
       message: `Akurasi lokasi perangkat saat ini ±${acc} m (maksimal ±${locCfg.maxAccuracyMeters} m). Aktifkan Lokasi Akurat (GPS) dan coba lagi di area mushola.`
     };
@@ -3124,6 +3137,7 @@ async function checkMusholaLocationStatus(isManual = false) {
       allowed: false,
       code: "OUTSIDE_MUSHOLA_AREA",
       distanceMeters: dist,
+      accuracyMeters: acc,
       radiusMeters: locCfg.radiusMeters,
       fix,
       title: "Di Luar Area Mushola",
@@ -3137,9 +3151,160 @@ async function checkMusholaLocationStatus(isManual = false) {
   return {
     allowed: true,
     distanceMeters: dist,
+    accuracyMeters: acc,
     radiusMeters: locCfg.radiusMeters,
     fix
   };
+}
+
+function isScannerModalOpen() {
+  return Boolean(document.getElementById("sholat-scanner-modal")?.classList.contains("active"));
+}
+
+function clearScannerLocationGuard() {
+  if (sholatScannerState.locationGuardTimer) {
+    clearInterval(sholatScannerState.locationGuardTimer);
+    sholatScannerState.locationGuardTimer = null;
+  }
+}
+
+function buildLocationBlockDetails(locCheck, locCfg) {
+  const details = [
+    { label: "Lokasi Tujuan", value: locCfg.namaLokasi || "Mushola Sekolah" },
+    { label: "Batas Radius", value: `${locCfg.radiusMeters} m` }
+  ];
+  if (typeof locCheck?.distanceMeters === "number") {
+    details.push({ label: "Jarak Anda", value: `${locCheck.distanceMeters} m` });
+  }
+  if (typeof locCheck?.accuracyMeters === "number") {
+    details.push({ label: "Akurasi GPS", value: `±${locCheck.accuracyMeters} m (Maks ±${locCfg.maxAccuracyMeters} m)` });
+  }
+  return details;
+}
+
+function showScannerLocationCheckingState(locCfg) {
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+  const resultEl = document.getElementById("sholat-scan-result");
+
+  if (camWrap) camWrap.classList.add("hidden");
+  if (ctrlRow) ctrlRow.classList.add("hidden");
+  if (statusEl) statusEl.classList.add("hidden");
+  if (!resultEl) return;
+
+  resultEl.classList.remove("hidden");
+  resultEl.innerHTML = `
+    <div class="scan-result-icon" style="background:#e0f2fe; color:#0284c7;">
+      <i class="fas fa-location-crosshairs fa-spin"></i>
+    </div>
+    <h4>Memeriksa Lokasi GPS...</h4>
+    <p>Kamera scan barcode akan terbuka otomatis jika HP Anda berada dalam radius ${sanitize(String(locCfg.radiusMeters || 35))} m dari ${sanitize(locCfg.namaLokasi || "Mushola")}.</p>
+    <div class="scan-result-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeSholatScannerModal()">
+        <i class="fas fa-xmark"></i> Tutup
+      </button>
+    </div>
+  `;
+}
+
+async function showLocationBlockedCameraUI(locCheck, locCfg) {
+  await stopSholatScanner();
+  sholatScannerState.blockedByLocation = true;
+  const code = locCheck?.code || "LOCATION_ERROR";
+  const blockTitle = code === "MOCK_LOCATION_DETECTED"
+    ? "Kamera Diblokir — Fake GPS Terdeteksi"
+    : code === "OUTSIDE_MUSHOLA_AREA"
+      ? "Kamera Diblokir — Di Luar Area Mushola"
+      : `Kamera Diblokir — ${locCheck?.title || "Lokasi Belum Siap"}`;
+
+  showScannerResult({
+    type: code === "OUTSIDE_MUSHOLA_AREA" || code === "MOCK_LOCATION_DETECTED" ? "error" : "warning",
+    title: blockTitle,
+    message: locCheck?.message || "Posisi HP Anda belum memenuhi syarat lokasi area mushola sehingga kamera scan barcode diblokir.",
+    details: buildLocationBlockDetails(locCheck, locCfg),
+    primaryAction: "recheckLocation"
+  });
+}
+
+function startActiveScannerLocationGuard(modalToken) {
+  clearScannerLocationGuard();
+  sholatScannerState.locationGuardTimer = setInterval(async () => {
+    if (
+      modalToken !== sholatScannerState.modalToken ||
+      !isScannerModalOpen() ||
+      sholatScannerState.isProcessing ||
+      sholatScannerState.blockedByLocation
+    ) {
+      clearScannerLocationGuard();
+      return;
+    }
+
+    const locCfg = getActiveSholatConfig().musholaLocation;
+    if (!locCfg.enforceLocation) {
+      clearScannerLocationGuard();
+      return;
+    }
+
+    const locCheck = await checkMusholaLocationStatus(false, { silentChecking: true });
+    if (
+      modalToken !== sholatScannerState.modalToken ||
+      !isScannerModalOpen() ||
+      sholatScannerState.isProcessing
+    ) {
+      return;
+    }
+
+    if (!locCheck || !locCheck.allowed) {
+      playScanBeep(false);
+      await showLocationBlockedCameraUI(locCheck, getActiveSholatConfig().musholaLocation);
+    }
+  }, 15000);
+}
+
+async function verifyLocationAndStartScanner() {
+  const modalToken = ++sholatScannerState.modalToken;
+  sholatScannerState.blockedByLocation = false;
+  sholatScannerState.isProcessing = false;
+  clearScannerLocationGuard();
+  await stopSholatScanner();
+
+  const camWrap = document.getElementById("scanner-camera-wrapper");
+  const ctrlRow = document.getElementById("scanner-controls-row");
+  const statusEl = document.getElementById("sholat-scanner-status");
+  const resultEl = document.getElementById("sholat-scan-result");
+
+  let locCfg = getActiveSholatConfig().musholaLocation;
+  if (locCfg.enforceLocation) {
+    showScannerLocationCheckingState(locCfg);
+    const locCheck = await checkMusholaLocationStatus(false);
+    if (modalToken !== sholatScannerState.modalToken || !isScannerModalOpen()) {
+      return;
+    }
+    locCfg = getActiveSholatConfig().musholaLocation;
+    if (!locCheck || !locCheck.allowed) {
+      await showLocationBlockedCameraUI(locCheck, locCfg);
+      return;
+    }
+  }
+
+  if (resultEl) { resultEl.classList.add("hidden"); resultEl.innerHTML = ""; }
+  if (camWrap) camWrap.classList.remove("hidden");
+  if (ctrlRow) ctrlRow.classList.remove("hidden");
+  if (statusEl) {
+    statusEl.classList.remove("hidden");
+    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
+  }
+
+  await startSholatCamera();
+  if (modalToken !== sholatScannerState.modalToken || !isScannerModalOpen()) {
+    await stopSholatScanner();
+    return;
+  }
+
+  if (locCfg.enforceLocation && sholatScannerState.mode) {
+    startActiveScannerLocationGuard(modalToken);
+  }
 }
 
 // ========================================================
@@ -3158,28 +3323,14 @@ async function openSholatScannerModal() {
     infoEl.textContent = `${s.nama || "Siswa"} (${k.nama || "-"}) • NISN: ${s.nisn || s.nis || "-"}`;
   }
 
-  const resultEl = document.getElementById("sholat-scan-result");
-  const camWrap = document.getElementById("scanner-camera-wrapper");
-  const ctrlRow = document.getElementById("scanner-controls-row");
-  const statusEl = document.getElementById("sholat-scanner-status");
-
-  if (resultEl) { resultEl.classList.add("hidden"); resultEl.innerHTML = ""; }
-  if (camWrap) camWrap.classList.remove("hidden");
-  if (ctrlRow) ctrlRow.classList.remove("hidden");
-  if (statusEl) {
-    statusEl.classList.remove("hidden");
-    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
-  }
-
   sholatLocationState.lastFix = null;
   sholatLocationState.lastStatus = "checking";
   updateSholatClockUI();
   renderMusholaLocationUI();
   document.getElementById("sholat-scanner-modal").classList.add("active");
 
-  // Mulai kamera dulu agar dialog izin kamera tidak bertabrakan dengan dialog izin lokasi
-  await startSholatCamera();
-  checkMusholaLocationStatus(false);
+  // Verifikasi lokasi GPS terlebih dahulu — blokir kamera jika berada di luar area mushola / GPS mati / Fake GPS
+  await verifyLocationAndStartScanner();
 }
 
 function handleScannerBackdropClick(e) {
@@ -3189,6 +3340,9 @@ function handleScannerBackdropClick(e) {
 }
 
 async function closeSholatScannerModal() {
+  ++sholatScannerState.modalToken;
+  sholatScannerState.blockedByLocation = false;
+  clearScannerLocationGuard();
   await stopSholatScanner();
   const modal = document.getElementById("sholat-scanner-modal");
   if (modal) modal.classList.remove("active");
@@ -3398,6 +3552,7 @@ async function startWithNativeBarcodeDetector(token) {
 async function stopSholatScanner() {
   sholatScannerState.sessionToken++;
   sholatScannerState.isStarting = false;
+  clearScannerLocationGuard();
   if (sholatScannerState.nativeRafId) {
     cancelAnimationFrame(sholatScannerState.nativeRafId);
     sholatScannerState.nativeRafId = null;
@@ -3431,7 +3586,7 @@ async function stopSholatScanner() {
 async function switchSholatCamera() {
   if (sholatScannerState.cameras.length <= 1) return;
   sholatScannerState.cameraIndex = (sholatScannerState.cameraIndex + 1) % sholatScannerState.cameras.length;
-  await startSholatCamera();
+  await verifyLocationAndStartScanner();
 }
 
 async function toggleSholatTorch() {
@@ -3657,15 +3812,13 @@ async function onBarcodeDetected(decodedText) {
 
     if (!locCheck || !locCheck.allowed) {
       playScanBeep(false);
-      const errDetails = [{ label: "Area Mushola", value: locCfg.namaLokasi || "-" }];
-      if (typeof locCheck?.distanceMeters === "number") {
-        errDetails.push({ label: "Jarak Anda", value: `${locCheck.distanceMeters} m (Maks ${locCfg.radiusMeters} m)` });
-      }
+      sholatScannerState.blockedByLocation = true;
       showScannerResult({
-        type: "error",
+        type: locCheck?.code === "OUTSIDE_MUSHOLA_AREA" || locCheck?.code === "MOCK_LOCATION_DETECTED" ? "error" : "warning",
         title: locCheck?.title || "Di Luar Area Mushola",
         message: locCheck?.message || "Anda harus berada di area mushola untuk melakukan absensi sholat.",
-        details: errDetails
+        details: buildLocationBlockDetails(locCheck, locCfg),
+        primaryAction: "recheckLocation"
       });
       return;
     }
@@ -3872,7 +4025,7 @@ function showScannerProcessingState(text) {
   }
 }
 
-function showScannerResult({ type, title, message, details = [], showConfigButton = false }) {
+function showScannerResult({ type, title, message, details = [], showConfigButton = false, primaryAction = "retryScan" }) {
   const camWrap = document.getElementById("scanner-camera-wrapper");
   const ctrlRow = document.getElementById("scanner-controls-row");
   const statusEl = document.getElementById("sholat-scanner-status");
@@ -3902,9 +4055,18 @@ function showScannerResult({ type, title, message, details = [], showConfigButto
     ? `<button type="button" class="btn btn-primary" onclick="closeSholatScannerModal(); openSholatConfigModal();">
          <i class="fas fa-link"></i> Pasang URL Spreadsheet
        </button>`
-    : `<button type="button" class="btn btn-outline" onclick="retryOpenSholatScanner()">
-         <i class="fas fa-qrcode"></i> Scan Lagi
-       </button>`;
+    : primaryAction === "recheckLocation"
+      ? `<button type="button" class="btn btn-primary" onclick="verifyLocationAndStartScanner()">
+           <i class="fas fa-location-crosshairs"></i> Cek Ulang Lokasi
+         </button>`
+      : `<button type="button" class="btn btn-outline" onclick="retryOpenSholatScanner()">
+           <i class="fas fa-qrcode"></i> Scan Lagi
+         </button>`;
+
+  const closeBtnClass = primaryAction === "recheckLocation" ? "btn btn-secondary" : "btn btn-primary";
+  const closeBtnLabel = primaryAction === "recheckLocation"
+    ? `<i class="fas fa-xmark"></i> Tutup`
+    : `<i class="fas fa-check"></i> Selesai`;
 
   resultEl.classList.remove("hidden");
   resultEl.innerHTML = `
@@ -3916,27 +4078,15 @@ function showScannerResult({ type, title, message, details = [], showConfigButto
     ${detailsHtml}
     <div class="scan-result-actions">
       ${extraBtn}
-      <button type="button" class="btn btn-primary" onclick="closeSholatScannerModal()">
-        <i class="fas fa-check"></i> Selesai
+      <button type="button" class="${closeBtnClass}" onclick="closeSholatScannerModal()">
+        ${closeBtnLabel}
       </button>
     </div>
   `;
 }
 
 async function retryOpenSholatScanner() {
-  const resultEl = document.getElementById("sholat-scan-result");
-  const camWrap = document.getElementById("scanner-camera-wrapper");
-  const ctrlRow = document.getElementById("scanner-controls-row");
-  const statusEl = document.getElementById("sholat-scanner-status");
-
-  if (resultEl) { resultEl.classList.add("hidden"); resultEl.innerHTML = ""; }
-  if (camWrap) camWrap.classList.remove("hidden");
-  if (ctrlRow) ctrlRow.classList.remove("hidden");
-  if (statusEl) {
-    statusEl.classList.remove("hidden");
-    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Menyiapkan kamera...`;
-  }
-  await startSholatCamera();
+  await verifyLocationAndStartScanner();
 }
 
 async function retryPendingSholatSync(isManual = false) {
