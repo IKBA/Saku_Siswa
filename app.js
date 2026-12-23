@@ -20,7 +20,7 @@ const CACHE_SCHOOL_DATA_KEY = "saku_siswa_school_data_cache";
 // ========================================================
 const SHOLAT_CONFIG = {
   // Tempel URL Web App Google Apps Script (.../exec) setelah deploy google-apps-script/Code.gs
-  spreadsheetWebhookUrl: "https://script.google.com/macros/s/AKfycbzE-pj7mUYQ_tsBKoBpM3Yzjq1pa7TR6qjkvqSzGK6V4wWsbH47C_fR7kOmo6T34ZFp/exec",
+  spreadsheetWebhookUrl: "https://script.google.com/macros/s/AKfycbzaA8WfFKhBoFq6oEetJQBHDmUoguWJYSwkt9dhvQ5W7g7iujQS2TqzmJniT3R0SRZT/exec",
   // Harus sama dengan CONFIG.SHARED_APP_KEY pada google-apps-script/Code.gs
   appKey: "SAKU_SISWA_SHOLAT_2026",
   // Validasi rentang jam sholat (ubah ke false sementara jika ingin uji coba di luar jam sholat)
